@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>UNDERTHAW — Snow Surprise</title>
+  <link rel="stylesheet" href="styles.css?v=5" />
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="game-canvas" aria-label="UNDERTHAW interactive snowfield"></canvas>
+
+    <!-- Active Gameplay HUD -->
+    <div id="hud" class="hud hidden">
+      <div class="hud-left">
+        <div class="glass-pill score-pill">
+          <span class="label">SCORE</span>
+          <strong id="hud-score">0</strong>
+        </div>
+        <div class="glass-pill combo-pill" id="combo-wrap">
+          <span class="label" id="hud-combo-label">CHAIN</span>
+          <strong id="hud-combo">x1</strong>
+          <div class="mini-bar"><div id="hud-combo-bar"></div></div>
+        </div>
+        <div class="glass-pill hearts-pill" id="hud-hearts" aria-label="Health"></div>
+      </div>
+
+      <div class="hud-center">
+        <div class="glass-pill layer-pill">
+          <div class="layer-top">
+            <span id="hud-layer-name">Layer 1 · Meadow Morning</span>
+            <span id="hud-twist" class="twist-badge">☀ Sunbreak</span>
+            <span id="hud-quota">0 / 1,600</span>
+          </div>
+          <div class="quota-track"><div id="hud-quota-bar"></div></div>
+        </div>
+        <div class="center-subrow">
+          <div class="glass-pill warmth-pill">
+            <span class="warmth-icon" aria-hidden="true">☀</span>
+            <div class="warmth-track"><div id="hud-warmth-bar"></div></div>
+            <span id="hud-blizzard" class="blizzard-tag">❄ 50s</span>
+          </div>
+          <div class="glass-pill bounty-pill" id="hud-bounty-pill">
+            <span>★</span>
+            <span id="hud-bounty-text">Unwrap 4 gifts (0/4)</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <div class="glass-pill wallet-pill" title="Coins & Gems">
+          <span>🪙 <strong id="hud-coins">0</strong></span>
+          <span>💎 <strong id="hud-gems">0</strong></span>
+        </div>
+        <button id="btn-quality-hud" class="icon-btn fps-btn" title="Cycle Quality (Auto / High / Eco)">
+          <span id="hud-fps">60</span><em>AUTO</em>
+        </button>
+        <button id="btn-moveset-hud" class="icon-btn" title="Moveset & Tutorial (?)" aria-label="Moveset Guide">?</button>
+        <button id="btn-almanac-hud" class="icon-btn" title="Snow Surprise Almanac" aria-label="Almanac">
+          <span>📖</span>
+          <em id="hud-codex-count">0/20</em>
+        </button>
+        <button id="btn-mute" class="icon-btn" title="Toggle Sound (M)" aria-label="Toggle Sound">🔊</button>
+        <button id="btn-pause" class="icon-btn" title="Pause (Esc)" aria-label="Pause">⏸</button>
+      </div>
+    </div>
+
+    <!-- Interactive Boot Camp Tutorial Card -->
+    <div id="tutorial-card" class="tutorial-card hidden">
+      <div class="tut-head">
+        <span class="tut-badge">TUTORIAL · <b id="tut-step-num">1/4</b></span>
+        <button id="btn-tut-skip" class="tut-skip">Skip</button>
+      </div>
+      <div class="tut-title" id="tut-title">Drive the Snowplow</div>
+      <div class="tut-desc" id="tut-desc">Move your cursor to steer your plow and clear drifts.</div>
+      <div class="tut-dots" id="tut-dots"></div>
+    </div>
+
+    <!-- Active Ability Bar (Clickable + Keyboard) -->
+    <div id="ability-bar" class="ability-bar hidden">
+      <div class="ability-slot passive" id="slot-surge">
+        <span class="ab-key">HOLD LMB</span>
+        <span class="ab-icon">🔥</span>
+        <span class="ab-name">Surge</span>
+      </div>
+      <button class="ability-slot" id="slot-snap" title="Frost-Snap (Space / Right-Click)">
+        <span class="ab-key">SPACE/RMB</span>
+        <span class="ab-icon">❄️</span>
+        <span class="ab-name">Freeze</span>
+        <div class="ab-cd"><div id="bar-snap"></div></div>
+      </button>
+      <button class="ability-slot" id="slot-ram" title="Turbo Ram (Shift / Q)">
+        <span class="ab-key">SHIFT / Q</span>
+        <span class="ab-icon">🚀</span>
+        <span class="ab-name">Ram</span>
+        <div class="ab-cd"><div id="bar-ram"></div></div>
+      </button>
+      <button class="ability-slot" id="slot-sonar" title="Sonar Bell (E)">
+        <span class="ab-key">E</span>
+        <span class="ab-icon">📡</span>
+        <span class="ab-name">Sonar</span>
+        <div class="ab-cd"><div id="bar-sonar"></div></div>
+      </button>
+      <div id="hint-relics" class="relics-strip"></div>
+    </div>
+
+    <!-- Banner Notification -->
+    <div id="banner" class="banner hidden">
+      <div id="banner-title">BLIZZARD WAVE</div>
+      <div id="banner-sub">Fresh secrets buried under the snow!</div>
+    </div>
+
+    <!-- Title Overlay (live Snowplow interactive canvas behind it!) -->
+    <div id="screen-title" class="overlay title-overlay">
+      <div class="title-card">
+        <div class="jam-badge">SNOW SURPRISE · GAME JAM</div>
+        <div class="title-wallet">
+          <span class="wallet-chip level">⭐ <strong id="title-level">LVL 1 · Snow Sweeper</strong></span>
+          <span class="wallet-chip">🪙 <strong id="title-coins">0</strong></span>
+          <span class="wallet-chip gem">💎 <strong id="title-gems">0</strong></span>
+          <span class="wallet-chip plow">🚜 <strong id="title-plow-name">Timber Mk-I</strong></span>
+        </div>
+        <div class="xp-strip">
+          <div class="xp-track"><div id="title-xp-bar"></div></div>
+          <span id="title-xp-text">0 / 180 XP</span>
+        </div>
+        <h1 class="game-title">UNDER<span>THAW</span></h1>
+        <p class="game-tagline">Fire up your <em>thermal snowplow</em> and dig fast — <strong>20 surprises</strong> are waiting beneath the drifts.</p>
+        <div class="title-actions">
+          <button id="btn-play" class="btn-primary">▶ Drive &amp; Dig</button>
+          <button id="btn-shop-title" class="btn-accent">🛒 Garage &amp; Shop</button>
+          <button id="btn-moveset-title" class="btn-secondary">🎮 Moveset</button>
+          <button id="btn-almanac-title" class="btn-secondary">📖 Almanac <span id="title-codex-count">0/20</span></button>
+        </div>
+        <div class="title-meta">
+          <span>Best: <strong id="title-best-score">0</strong></span>
+          <span>·</span>
+          <span>Top Chain: <strong id="title-best-combo">x1</strong></span>
+          <span>·</span>
+          <span class="brush-hint">🚜 Move cursor to drive the snowplow!</span>
+        </div>
+        <div class="legend-row">
+          <div class="legend-chip"><i class="dot gold"></i>Sparkle = Treasure</div>
+          <div class="legend-chip"><i class="dot steam"></i>Puff = Critter / Contraption</div>
+          <div class="legend-chip"><i class="dot threat"></i>Blink = Monster</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Moveset & Tutorial Quick Reference Modal -->
+    <div id="screen-moveset" class="overlay hidden">
+      <div class="modal-card moveset-modal">
+        <div class="modal-head">
+          <div>
+            <div class="jam-badge">SNOWPLOW CONTROLS</div>
+            <h2>Moveset &amp; Combat Guide</h2>
+          </div>
+          <button id="btn-close-moveset" class="icon-btn" aria-label="Close Moveset">✕</button>
+        </div>
+        <p class="modal-sub">Every surprise under the snow has a tell. Combine <strong>Freeze + Turbo Ram</strong> for massive combo jackpots!</p>
+        <div class="moveset-grid">
+          <div class="move-card">
+            <div class="move-top"><span class="move-icon">🚜</span><span class="move-key">MOUSE / WASD</span></div>
+            <strong>Steer Snowplow</strong>
+            <p>Drives your heated blade across drifts (mouse, touch, or WASD/Arrows), pushing snow aside and leaving warm tread trails.</p>
+          </div>
+          <div class="move-card">
+            <div class="move-top"><span class="move-icon">🔥</span><span class="move-key">HOLD LMB</span></div>
+            <strong>Thermal Surge</strong>
+            <p>Superheats the blade wider &amp; hotter to rip through deep drifts, unstick frost-webs, and unwrap gifts faster.</p>
+          </div>
+          <div class="move-card">
+            <div class="move-top"><span class="move-icon">❄️</span><span class="move-key">SPACE / RMB</span></div>
+            <strong>Frost-Snap</strong>
+            <p>Freezes waking or chasing enemies solid in crystal ice (also jackpot-pops Cryo-Eggs!).</p>
+          </div>
+          <div class="move-card">
+            <div class="move-top"><span class="move-icon">🚀</span><span class="move-key">SHIFT / Q</span></div>
+            <strong>Turbo Ram</strong>
+            <p>Rockets forward plowing a blazing trench. Automatically <b>SHATTERS</b> frozen monsters (even 1-shots Yetis!).</p>
+          </div>
+          <div class="move-card">
+            <div class="move-top"><span class="move-icon">📡</span><span class="move-key">E</span></div>
+            <strong>Sonar Bell</strong>
+            <p>Pings the whole snowfield to reveal buried silhouettes, icons, and <b>unmask disguised Gift Mimics</b>!</p>
+          </div>
+          <div class="move-card">
+            <div class="move-top"><span class="move-icon">⚡</span><span class="move-key">CHAIN x8+</span></div>
+            <strong>Fever Thaw</strong>
+            <p>Keep unwrapping &amp; shattering to ignite golden Overdrive — faster ability cooldowns and blazing snow edges!</p>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button id="btn-replay-tutorial" class="btn-primary">▶ Start Interactive Tutorial</button>
+          <button id="btn-got-it" class="btn-secondary">Got It!</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Upgrade Picker (3 Mystery Gifts between Layers) -->
+    <div id="screen-upgrade" class="overlay hidden">
+      <div class="modal-card upgrade-modal">
+        <div class="jam-badge warm">LAYER CLEARED!</div>
+        <h2 id="upgrade-heading">Pick a Buried Gift</h2>
+        <p class="modal-sub">Unwrap one surprise relic before the next blizzard rolls in.</p>
+        <div id="upgrade-grid" class="upgrade-grid"></div>
+      </div>
+    </div>
+
+    <!-- Almanac / Codex Modal -->
+    <div id="screen-almanac" class="overlay hidden">
+      <div class="modal-card almanac-modal">
+        <div class="modal-head">
+          <div>
+            <div class="jam-badge">FIELD GUIDE</div>
+            <h2>Snow Surprise Almanac</h2>
+          </div>
+          <button id="btn-close-almanac" class="icon-btn" aria-label="Close Almanac">✕</button>
+        </div>
+        <p class="modal-sub">Uncover all 20 surprises waiting beneath the drifts. Discovered: <strong id="almanac-progress">0 / 20</strong></p>
+        <div id="almanac-grid" class="almanac-grid"></div>
+      </div>
+    </div>
+
+    <!-- Pause Overlay -->
+    <div id="screen-pause" class="overlay hidden">
+      <div class="modal-card compact-modal">
+        <h2>Paused</h2>
+        <p class="modal-sub">Take a breath by the headlights.</p>
+        <div class="modal-actions">
+          <button id="btn-resume" class="btn-primary">Resume</button>
+          <button id="btn-restart-pause" class="btn-secondary">Restart Run</button>
+          <button id="btn-title-pause" class="btn-secondary">Title</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over / Victory Overlay -->
+    <div id="screen-end" class="overlay hidden">
+      <div class="modal-card end-modal">
+        <div id="end-badge" class="jam-badge">RUN COMPLETE</div>
+        <h2 id="end-title">Frozen Out</h2>
+        <p id="end-sub" class="modal-sub">The snow reclaimed the meadow — for now.</p>
+        <div class="stats-grid">
+          <div class="stat-box"><span>SCORE</span><strong id="end-score">0</strong></div>
+          <div class="stat-box"><span>BEST</span><strong id="end-best">0</strong></div>
+          <div class="stat-box"><span>TOP CHAIN</span><strong id="end-combo">x1</strong></div>
+          <div class="stat-box"><span>DISCOVERED</span><strong id="end-found">0/20</strong></div>
+        </div>
+        <div class="end-secondary-stats" id="end-extra"></div>
+        <div class="modal-actions">
+          <button id="btn-play-again" class="btn-primary">↻ Drive Again</button>
+          <button id="btn-shop-end" class="btn-accent">🛒 Garage &amp; Shop</button>
+          <button id="btn-endless" class="btn-accent hidden">✦ Endless Aurora</button>
+          <button id="btn-almanac-end" class="btn-secondary">📖 Almanac</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Garage & Shop Modal (Snowplows, Powerup Boosters & Gem Packs) -->
+    <div id="screen-shop" class="overlay hidden">
+      <div class="modal-card shop-modal">
+        <div class="modal-head">
+          <div>
+            <div class="jam-badge warm">PLOW GARAGE &amp; MARKET</div>
+            <h2>Snowplow Shop &amp; Powerups</h2>
+          </div>
+          <div class="shop-head-right">
+            <span class="wallet-chip">🪙 <strong id="shop-coins">0</strong></span>
+            <span class="wallet-chip gem">💎 <strong id="shop-gems">0</strong></span>
+            <button id="btn-close-shop" class="icon-btn" aria-label="Close Shop">✕</button>
+          </div>
+        </div>
+        <div class="shop-tabs">
+          <button class="shop-tab active" data-tab="plows">🚜 Snowplows (6)</button>
+          <button class="shop-tab" data-tab="boosters">⚡ Powerup Boosters (6)</button>
+          <button class="shop-tab" data-tab="store">💎 Coin &amp; Gem Store</button>
+        </div>
+        <div id="shop-content" class="shop-grid"></div>
+      </div>
+    </div>
+
+    <!-- Simulated Real-Money Checkout Modal -->
+    <div id="screen-checkout" class="overlay hidden">
+      <div class="modal-card compact-modal checkout-modal">
+        <div class="jam-badge">CHECKOUT PREVIEW</div>
+        <h2 id="checkout-title">Starter Pouch</h2>
+        <p id="checkout-desc" class="modal-sub">Get 600 Coins &amp; 15 Gems</p>
+        <div class="checkout-price" id="checkout-price">$0.99</div>
+        <p class="checkout-note">Web Jam Demo Storefront — no real charge is made. Wire Stripe / RUN Payments SDK here for live production.</p>
+        <div class="modal-actions">
+          <button id="btn-confirm-purchase" class="btn-primary">✓ Complete Test Purchase</button>
+          <button id="btn-cancel-purchase" class="btn-secondary">Cancel</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js?v=5"></script>
+</body>
+</html>
