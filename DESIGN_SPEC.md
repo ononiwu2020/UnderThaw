@@ -8,11 +8,11 @@
 ## 2. Full Snowplow Moveset & Abilities
 | Move | Input | Effect |
 |---|---|---|
-| **Drive Snowplow** | Move Mouse / Drag | Steers the rotating vintage snowplow, throws directional powder plumes off the angled blade, and leaves tread tracks on cleared ground. |
-| **Thermal Surge** | Hold **Left-Click** | Superheats the blade wider & hotter to rip through deep drifts, melt Shard-Spider frost-webs, unwrap gifts faster, and shatter frozen foes. |
-| **Frost-Snap** | **Right-Click** or **Space** | Radial cryo-nova that freezes waking/active monsters in faceted crystal ice (and jackpot-pops Cryo-Eggs!). |
-| **Turbo Ram** | **Shift** or **Q** | Rocket dash plowing a wide trench with brief i-frames + afterimages; **automatically SHATTERS** frozen foes (even 1-shots Frost Yetis!). |
-| **Sonar Bell** | **E** | Acoustic pulse revealing silhouettes & icons of all buried surprises across the field — **unmasks disguised Gift Mimics**! |
+| **Drive Snowplow** | Mouse / touch-drag / **WASD** or arrows | Steers the rotating vintage snowplow, throws directional powder plumes off the angled blade, and leaves tread tracks on cleared ground. |
+| **Thermal Surge** | Hold on-screen **Attack** / Left-Click | Superheats the blade wider & hotter to rip through deep drifts, melt Shard-Spider frost-webs, unwrap gifts faster, and shatter frozen foes. |
+| **Frost-Snap** | On-screen **Freeze** / Right-Click / **Space** | Radial cryo-nova that freezes waking/active monsters in faceted crystal ice (and jackpot-pops Cryo-Eggs!). |
+| **Turbo Ram** | On-screen **Ram** / **Shift** / **Q** | Rocket dash plowing a wide trench with brief i-frames + afterimages; **automatically SHATTERS** frozen foes (even 1-shots Frost Yetis!). |
+| **Sonar Bell** | On-screen **Sonar** / **E** | Acoustic pulse revealing silhouettes & icons of all buried surprises across the field — **unmasks disguised Gift Mimics**! |
 | **Fever Thaw** | Chain **x8+** or Cocoa Thermos | Ignites golden Overdrive blade glow with faster ability cooldowns and bonus heat. |
 
 ## 3. Interactive Boot Camp Tutorial & Field Bounties

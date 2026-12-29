@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>UNDERTHAW — Snow Surprise</title>
-  <link rel="stylesheet" href="styles.css?v=5" />
+  <link rel="stylesheet" href="styles.css?v=6" />
 </head>
 <body>
   <div id="game-shell">
@@ -78,25 +78,25 @@
 
     <!-- Active Ability Bar (Clickable + Keyboard) -->
     <div id="ability-bar" class="ability-bar hidden">
-      <div class="ability-slot passive" id="slot-surge">
-        <span class="ab-key">HOLD LMB</span>
+      <button class="ability-slot" id="slot-surge" title="Hold to attack with Thermal Surge" aria-label="Hold to attack with Thermal Surge">
+        <span class="ab-key">HOLD</span>
         <span class="ab-icon">🔥</span>
-        <span class="ab-name">Surge</span>
-      </div>
-      <button class="ability-slot" id="slot-snap" title="Frost-Snap (Space / Right-Click)">
-        <span class="ab-key">SPACE/RMB</span>
+        <span class="ab-name">Attack</span>
+      </button>
+      <button class="ability-slot" id="slot-snap" title="Frost-Snap (Space / Right-Click)" aria-label="Frost-Snap">
+        <span class="ab-key">SPACE / 1</span>
         <span class="ab-icon">❄️</span>
         <span class="ab-name">Freeze</span>
         <div class="ab-cd"><div id="bar-snap"></div></div>
       </button>
-      <button class="ability-slot" id="slot-ram" title="Turbo Ram (Shift / Q)">
-        <span class="ab-key">SHIFT / Q</span>
+      <button class="ability-slot" id="slot-ram" title="Turbo Ram (Shift / Q)" aria-label="Turbo Ram">
+        <span class="ab-key">SHIFT / 2</span>
         <span class="ab-icon">🚀</span>
         <span class="ab-name">Ram</span>
         <div class="ab-cd"><div id="bar-ram"></div></div>
       </button>
-      <button class="ability-slot" id="slot-sonar" title="Sonar Bell (E)">
-        <span class="ab-key">E</span>
+      <button class="ability-slot" id="slot-sonar" title="Sonar Bell (E)" aria-label="Sonar Bell">
+        <span class="ab-key">E / 3</span>
         <span class="ab-icon">📡</span>
         <span class="ab-name">Sonar</span>
         <div class="ab-cd"><div id="bar-sonar"></div></div>
@@ -137,7 +137,7 @@
           <span>·</span>
           <span>Top Chain: <strong id="title-best-combo">x1</strong></span>
           <span>·</span>
-          <span class="brush-hint">🚜 Move cursor to drive the snowplow!</span>
+          <span class="brush-hint">🚜 Touch and drag to drive; hold Attack to dig faster!</span>
         </div>
         <div class="legend-row">
           <div class="legend-chip"><i class="dot gold"></i>Sparkle = Treasure</div>
@@ -160,14 +160,14 @@
         <p class="modal-sub">Every surprise under the snow has a tell. Combine <strong>Freeze + Turbo Ram</strong> for massive combo jackpots!</p>
         <div class="moveset-grid">
           <div class="move-card">
-            <div class="move-top"><span class="move-icon">🚜</span><span class="move-key">MOUSE / WASD</span></div>
+            <div class="move-top"><span class="move-icon">🚜</span><span class="move-key">MOUSE / TOUCH / WASD</span></div>
             <strong>Steer Snowplow</strong>
-            <p>Drives your heated blade across drifts (mouse, touch, or WASD/Arrows), pushing snow aside and leaving warm tread trails.</p>
+            <p>Drag on the snowfield to steer on phones and tablets, or use mouse or WASD/Arrows. Pushes snow aside and leaves warm tread trails.</p>
           </div>
           <div class="move-card">
-            <div class="move-top"><span class="move-icon">🔥</span><span class="move-key">HOLD LMB</span></div>
+            <div class="move-top"><span class="move-icon">🔥</span><span class="move-key">HOLD ATTACK / LMB</span></div>
             <strong>Thermal Surge</strong>
-            <p>Superheats the blade wider &amp; hotter to rip through deep drifts, unstick frost-webs, and unwrap gifts faster.</p>
+            <p>Hold the on-screen Attack button or left-click to superheat the blade, rip through deep drifts, unstick frost-webs, and unwrap gifts faster.</p>
           </div>
           <div class="move-card">
             <div class="move-top"><span class="move-icon">❄️</span><span class="move-key">SPACE / RMB</span></div>
@@ -296,6 +296,6 @@
     </div>
   </div>
 
-  <script type="module" src="src/main.js?v=5"></script>
+  <script type="module" src="src/main.js?v=6"></script>
 </body>
 </html>

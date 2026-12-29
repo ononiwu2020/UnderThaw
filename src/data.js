@@ -243,10 +243,10 @@ export const BOUNTY_TEMPLATES = [
 ];
 
 export const TUTORIAL_STEPS = [
-  { id: "drive", title: "Drive the Snowplow", desc: "Move your cursor (or WASD/Arrows) to steer your plow and clear drifts.", key: "MOVE" },
-  { id: "surge", title: "Thermal Surge", desc: "Hold Left-Click to superheat the blade and unwrap a gift!", key: "HOLD LMB" },
-  { id: "sonar", title: "Sonar Bell", desc: "Press E to ping the snowfield and reveal buried surprises & threats.", key: "E" },
-  { id: "freeze_ram", title: "Freeze & Turbo Ram", desc: "Press Space/RMB near a threat to freeze it, then Shift/Q to smash it!", key: "SPACE + Q" },
+  { id: "drive", title: "Drive the Snowplow", desc: "Drag on the snowfield (or use WASD/Arrows) to steer your plow and clear drifts.", key: "DRAG" },
+  { id: "surge", title: "Thermal Surge", desc: "Hold the Attack button or left-click to superheat the blade and unwrap a gift!", key: "HOLD ATTACK" },
+  { id: "sonar", title: "Sonar Bell", desc: "Tap Sonar or press E to ping the snowfield and reveal buried surprises & threats.", key: "SONAR / E" },
+  { id: "freeze_ram", title: "Freeze & Turbo Ram", desc: "Tap Freeze near a threat, then tap Ram to smash it (or use Space and Shift/Q)!", key: "FREEZE + RAM" },
 ];
 
 export function loadMeta() {

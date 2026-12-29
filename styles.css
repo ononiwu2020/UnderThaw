@@ -34,6 +34,7 @@ html, body {
   position: relative;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
 }
 
@@ -230,13 +231,15 @@ html, body {
   cursor: pointer;
   overflow: hidden;
   transition: transform 0.1s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  touch-action: none;
 }
-.ability-slot.passive { cursor: default; }
 .ability-slot:not(.passive):hover { transform: translateY(-2px); border-color: rgba(255, 255, 255, 0.55); }
 .ability-slot.ready { border-color: rgba(116, 224, 255, 0.65); box-shadow: 0 0 16px rgba(116, 224, 255, 0.22); }
 .ability-slot#slot-ram.ready { border-color: rgba(255, 190, 85, 0.65); box-shadow: 0 0 16px rgba(255, 190, 85, 0.22); }
 .ability-slot#slot-sonar.ready { border-color: rgba(74, 230, 198, 0.65); box-shadow: 0 0 16px rgba(74, 230, 198, 0.22); }
 .ability-slot.active-glow { border-color: var(--amber); box-shadow: 0 0 22px rgba(255, 180, 60, 0.5); }
+#slot-surge { user-select: none; -webkit-user-select: none; }
+#slot-surge:active { border-color: var(--amber); box-shadow: 0 0 22px rgba(255, 180, 60, 0.5); }
 
 .ab-key { font-size: 8px; font-weight: 800; letter-spacing: 0.08em; color: var(--cryo); }
 .ab-icon { font-size: 17px; line-height: 1.25; }
@@ -529,4 +532,25 @@ html, body {
   .almanac-grid { grid-template-columns: repeat(2, 1fr); }
   .stats-grid { grid-template-columns: repeat(2, 1fr); }
   .relics-strip { display: none; }
+}
+
+@media (max-width: 700px), (pointer: coarse) {
+  .ability-bar {
+    left: 8px;
+    right: 8px;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    width: auto;
+    transform: none;
+    gap: 6px;
+  }
+  .ability-slot {
+    flex: 1;
+    min-width: 0;
+    min-height: 64px;
+    padding: 7px 3px 9px;
+    border-radius: 12px;
+  }
+  .ab-key { font-size: 7px; }
+  .ab-icon { font-size: 19px; }
+  .ab-name { font-size: 11px; }
 }

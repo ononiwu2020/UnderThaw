@@ -1,5 +1,5 @@
 import { SoundEngine } from "./audio.js?v=5";
-import { getDriverProgress, SHOP_BOOSTERS, SNOWPLOWS, STORE_PACKS, SURPRISES } from "./data.js?v=5";
+import { getDriverProgress, SHOP_BOOSTERS, SNOWPLOWS, STORE_PACKS, SURPRISES } from "./data.js?v=6";
 import { GameEngine } from "./engine.js?v=5";
 
 // Polyfill CanvasRenderingContext2D.roundRect for older WebViews/browsers
@@ -429,10 +429,40 @@ $("btn-replay-tutorial").addEventListener("click", () => {
 
 $("btn-tut-skip").addEventListener("click", () => engine.skipTutorial());
 
-// Clickable Ability Bar triggers
+// Clickable ability buttons
 $("slot-snap").addEventListener("click", () => engine.triggerFrostSnap());
 $("slot-ram").addEventListener("click", () => engine.triggerTurboRam());
 $("slot-sonar").addEventListener("click", () => engine.triggerSonarPing(false));
+
+const attackButton = $("slot-surge");
+const attackPointerIds = new Set();
+let canvasPointerId = null;
+let keyboardAttackActive = false;
+let keyboardAttackTimer = null;
+
+function updateAttackState() {
+  engine.pointer.down = canvasPointerId !== null || attackPointerIds.size > 0 || keyboardAttackActive;
+}
+
+attackButton.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  sound.unlock();
+  attackPointerIds.add(e.pointerId);
+  updateAttackState();
+  engine.triggerLeftTapBurst();
+});
+attackButton.addEventListener("click", (e) => {
+  if (e.detail !== 0) return;
+  sound.unlock();
+  keyboardAttackActive = true;
+  updateAttackState();
+  engine.triggerLeftTapBurst();
+  clearTimeout(keyboardAttackTimer);
+  keyboardAttackTimer = setTimeout(() => {
+    keyboardAttackActive = false;
+    updateAttackState();
+  }, 180);
+});
 
 $("btn-pause").addEventListener("click", togglePause);
 $("btn-resume").addEventListener("click", togglePause);
@@ -466,12 +496,19 @@ canvas.addEventListener("pointerdown", (e) => {
   setPointerPos(e.clientX, e.clientY);
   if (e.button === 2) engine.triggerFrostSnap();
   else {
-    engine.pointer.down = true;
+    canvasPointerId = e.pointerId;
+    updateAttackState();
     engine.triggerLeftTapBurst();
   }
 });
-window.addEventListener("pointerup", () => { engine.pointer.down = false; });
-canvas.addEventListener("pointerleave", () => { engine.pointer.inside = false; engine.pointer.down = false; });
+function releasePointer(e) {
+  attackPointerIds.delete(e.pointerId);
+  if (canvasPointerId === e.pointerId) canvasPointerId = null;
+  updateAttackState();
+}
+window.addEventListener("pointerup", releasePointer);
+window.addEventListener("pointercancel", releasePointer);
+canvas.addEventListener("pointerleave", () => { engine.pointer.inside = false; });
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
 // Keyboard controls (abilities + optional WASD / Arrow snowplow driving!)
@@ -515,7 +552,11 @@ window.addEventListener("keyup", (e) => {
 
 window.addEventListener("blur", () => {
   engine.keys.up = engine.keys.down = engine.keys.left = engine.keys.right = false;
-  engine.pointer.down = false;
+  canvasPointerId = null;
+  attackPointerIds.clear();
+  keyboardAttackActive = false;
+  clearTimeout(keyboardAttackTimer);
+  updateAttackState();
 });
 
 window.addEventListener("resize", () => engine.resize());

@@ -6,12 +6,12 @@
 
 ## Key Features
 - **Real-Time 3D-Shaded Height-Map Snow**: Sculpted drifts with NW twilight rim lighting, icy crater edges, and **interactive swaying frost-tipped grass** revealed underneath that bends as you drive over it.
-- **Vintage Animated Snowplow & 6 Unlockable Tiers**: Steer with **Mouse, Touch, or `WASD`/Arrows**; upgrade from *Timber Mk-I* (Basic) to *Aurora Sovereign* and *Solar Phoenix* (Legendary) in the Garage.
+- **Vintage Animated Snowplow & 6 Unlockable Tiers**: Steer by dragging on the snowfield with **Touch**, moving the **Mouse**, or using **`WASD`/Arrows**; upgrade from *Timber Mk-I* (Basic) to *Aurora Sovereign* and *Solar Phoenix* (Legendary) in the Garage.
 - **Full 4-Ability Moveset**:
-  - **Hold Left-Click**: *Thermal Surge* (superheats blade & melts frost-webs)
-  - **Right-Click / `Space` / `1`**: *Frost-Snap* (freezes monsters in faceted crystal ice)
-  - **`Shift` / `Q` / `2`**: *Turbo Ram* (rocket dash that shatters frozen foes & 1-shots Frost Yetis)
-  - **`E` / `3`**: *Sonar Bell* (exposes buried surprises & unmasks Gift Mimics)
+  - **Hold the on-screen Attack button / Left-Click**: *Thermal Surge* (superheats blade & melts frost-webs)
+  - **Tap the on-screen Freeze button / Right-Click / `Space` / `1`**: *Frost-Snap* (freezes monsters in faceted crystal ice)
+  - **Tap the on-screen Ram button / `Shift` / `Q` / `2`**: *Turbo Ram* (rocket dash that shatters frozen foes & 1-shots Frost Yetis)
+  - **Tap the on-screen Sonar button / `E` / `3`**: *Sonar Bell* (exposes buried surprises & unmasks Gift Mimics)
 - **20 Unique Snow Surprises**: Treasures, helpful rescued critters (*Puff-Owl*, *Clockwork Robin*, *Snow-Mole*, *Snow-Cat*), contraptions (*Steam Vent*, *Spark Cracker*, *Clockwork Bell*, *Cryo-Egg*, *Aurora Lantern*), and custom-animated threats (*Frost-Crab*, *Gift Mimic*, *Shard-Spider*, *Frost Yeti*, and the *Under-Snow Wyrm* boss).
 - **Driver Leveling, Layer Twists, Field Bounties & Shop**: Persistent Driver XP/Rank perks, per-layer weather modifiers, 10 Layer Upgrades, 6 Shop Boosters, Coins & Gems economy, and a 20-entry Almanac.
 - **Cross-Device Stability**: Adaptive DPR & quality cycler (`AUTO / HIGH / ECO`) in the HUD.
