@@ -12,13 +12,23 @@ import {
   SHOP_BOOSTERS,
   SNOWPLOW_MAP,
   SNOWPLOWS,
-  STORE_PACKS,
   SURPRISE_MAP,
   TUTORIAL_STEPS,
   UPGRADES,
 } from "./data.js";
 import { SnowField } from "./snow.js";
-import { drawEnemySprite, drawSnowplow, drawWyrmSprite } from "./sprites.js";
+import { DioramaRenderer } from "./renderer3d.js";
+import {
+  drawCritterSprite,
+  drawEnemySprite,
+  drawFrostFerns,
+  drawPenguinSprite,
+  drawPickupSprite,
+  drawPineBorder,
+  drawSnowplow,
+  drawSurpriseSprite,
+  drawWyrmSprite,
+} from "./sprites.js";
 
 function rand(min, max) {
   return min + Math.random() * (max - min);
@@ -50,7 +60,8 @@ export class GameEngine {
     this.sound = sound;
     this.cb = callbacks;
 
-    this.snow = new SnowField(200, 114);
+    this.snow = new SnowField(288, 162);
+    this.diorama = new DioramaRenderer();
     this.floorCanvas = document.createElement("canvas");
     this.floorCtx = this.floorCanvas.getContext("2d");
 
@@ -72,6 +83,8 @@ export class GameEngine {
     this.runGems = 0;
     this.runXp = 0;
     this.activeTwist = null;
+    this.appliedTwist = null;
+    this.lastWarmthWarn = 0;
     this.phoenixReviveAvailable = false;
     this.cryoCoreActive = false;
 
@@ -145,6 +158,9 @@ export class GameEngine {
     this.webs = [];
     this.acorns = [];
     this.grassTufts = [];
+    this.pickups = [];
+    this.clearPct = 0;
+    this.clearSampleTimer = 0;
     this.wyrm = null;
     this.particles = [];
     this.rings = [];
@@ -266,24 +282,31 @@ export class GameEngine {
     if (this.cb.onMetaChange) this.cb.onMetaChange(this.meta);
   }
 
-  purchaseStorePack(packId) {
-    const pack = STORE_PACKS.find((p) => p.id === packId);
-    if (!pack) return false;
-    this.meta.coins += pack.coins;
-    this.meta.gems += pack.gems;
-    saveMeta(this.meta);
-    this.sound.playLayerClear();
-    if (this.cb.onMetaChange) this.cb.onMetaChange(this.meta);
-    return true;
-  }
 
   resize(forceFloor = false) {
-    const maxDpr = this.meta.qualityMode === "eco" ? 1 : this.meta.qualityMode === "high" ? 2 : 1.5;
+    const mobile = window.matchMedia("(pointer: coarse)").matches;
+    const maxDpr = this.meta.qualityMode === "eco" ? 1 : mobile
+      ? (this.lowQuality ? 1 : 1.25)
+      : this.meta.qualityMode === "high" ? 2 : 1.5;
     this.dpr = Math.min(maxDpr, window.devicePixelRatio || 1);
     const rect = this.canvas.getBoundingClientRect();
     const newW = Math.max(320, Math.round(rect.width || window.innerWidth));
     const newH = Math.max(320, Math.round(rect.height || window.innerHeight));
     const sizeChanged = newW !== this.w || newH !== this.h;
+    if (sizeChanged && this.sceneReady && this.mode !== "TITLE") {
+      const sx = newW / this.w, sy = newH / this.h;
+      const objects = [this.plow, this.pointer, ...this.entities, ...this.critters,
+        ...this.penguins, ...this.sanctuaries, ...this.webs, ...this.acorns,
+        ...this.grassTufts, ...this.pickups, ...this.particles, ...this.rings,
+        ...this.popups, ...this.tracks, ...this.afterimages];
+      if (this.wyrm) objects.push(this.wyrm, ...(this.wyrm.segs || []));
+      for (const object of new Set(objects)) {
+        if (Number.isFinite(object.x)) object.x *= sx;
+        if (Number.isFinite(object.y)) object.y *= sy;
+      }
+      this.pointer.prevX *= sx;
+      this.pointer.prevY *= sy;
+    }
     this.w = newW;
     this.h = newH;
     this.canvas.width = Math.round(this.w * this.dpr);
@@ -296,6 +319,7 @@ export class GameEngine {
       this.floorCanvas.height = this.h;
       this.paintFloor(getLayerConfig(this.layerIndex).floorStyle);
     }
+    if (sizeChanged && this.sceneReady && this.mode === "TITLE") this.setupTitleScene();
   }
 
   setupTitleScene() {
@@ -312,12 +336,33 @@ export class GameEngine {
     this.sanctuaries = [];
     this.webs = [];
     this.acorns = [];
+    this.pickups = [];
+    this.clearPct = 0;
+    this.clearSampleTimer = 0;
     this.tracks = [];
     this.afterimages = [];
+    this.lightning = [];
     this.wyrm = null;
     this.particles = [];
     this.rings = [];
     this.popups = [];
+    this.hitstop = 0;
+    this.shake = 0;
+    this.overdriveTimer = 0;
+    this.invulnTimer = 0;
+    this.plow.ramTimer = 0;
+    this.plow.snowPush = 0;
+    const portrait = this.w <= 600;
+    this.plow.x = this.w * (portrait ? 0.53 : 0.76);
+    this.plow.y = this.h * (portrait ? 0.24 : 0.50);
+    this.plow.angle = 0.45;
+    // A cleared approach gives the title scene a readable sense of scale.
+    for (let i = 0; i <= 28; i++) {
+      const t = i / 28;
+      const x = this.plow.x - (1 - t) * this.w * (portrait ? 0.38 : 0.32);
+      const y = this.plow.y - (1 - t) * this.h * 0.14 + Math.sin(t * Math.PI) * this.h * 0.025;
+      this.snow.carveCircle(x, y, portrait ? 42 : 58, 1, 0.04);
+    }
     for (let i = 0; i < 14; i++) {
       const types = ["gift", "owl", "musicbox", "mirror", "robin", "pinecone", "thermos"];
       this.spawnEntity(types[i % types.length], {
@@ -326,6 +371,7 @@ export class GameEngine {
       });
     }
     this.syncHUD();
+    this.sceneReady = true;
   }
 
   startRun(forceTutorial = false) {
@@ -356,6 +402,12 @@ export class GameEngine {
     this.runXp = 0;
     this.phoenixReviveAvailable = false;
     this.cryoCoreActive = false;
+    this.activeTwist = null;
+    this.appliedTwist = null;
+    this.lastWarmthWarn = 0;
+    this.hitstop = 0;
+    this.shake = 0;
+    this.tutorialTargetId = null;
     this.relics = [];
     this.mods = this.defaultMods();
 
@@ -427,6 +479,9 @@ export class GameEngine {
     this.penguins = [];
     this.webs = [];
     this.acorns = [];
+    this.pickups = [];
+    this.clearPct = 0;
+    this.clearSampleTimer = 0;
     this.tracks = [];
     this.afterimages = [];
     this.particles = [];
@@ -436,6 +491,8 @@ export class GameEngine {
     this.wyrm = null;
     this.plow.x = this.pointer.x = this.w * 0.5;
     this.plow.y = this.pointer.y = this.h * 0.55;
+    this.plow.angle = 0;
+    this.plow.snowPush = 0;
     this.pointer.inside = true;
     this.plow.ramTimer = 0;
 
@@ -543,9 +600,44 @@ export class GameEngine {
     this.syncHUD();
   }
 
+  addWarmth(amount) {
+    const mult = this.activeTwist && this.activeTwist.warmthMult ? this.activeTwist.warmthMult : 1;
+    this.warmth = Math.min(100, this.warmth + amount * mult);
+  }
+
+  revertTwistMods() {
+    const prev = this.appliedTwist;
+    if (!prev) return;
+    if (prev.meltMult) this.mods.meltSpeed /= prev.meltMult;
+    if (prev.chainBonus) this.mods.chainSpark -= prev.chainBonus;
+    if (prev.rareBoost) this.mods.rareBoost -= prev.rareBoost;
+    if (prev.shatterMult) this.mods.shatterBonus /= prev.shatterMult;
+    if (prev.scoreMult) this.mods.scoreMult /= prev.scoreMult;
+    if (prev.coinMult) this.mods.coinMult /= prev.coinMult;
+    this.appliedTwist = null;
+  }
+
+  applyTwistMods(twist) {
+    this.revertTwistMods();
+    if (!twist) return;
+    if (twist.meltMult) this.mods.meltSpeed *= twist.meltMult;
+    if (twist.chainBonus) this.mods.chainSpark += twist.chainBonus;
+    if (twist.rareBoost) this.mods.rareBoost += twist.rareBoost;
+    if (twist.shatterMult) this.mods.shatterBonus *= twist.shatterMult;
+    if (twist.scoreMult) this.mods.scoreMult *= twist.scoreMult;
+    if (twist.coinMult) this.mods.coinMult *= twist.coinMult;
+    this.appliedTwist = twist;
+  }
+
   loadLayer(index, showGiftOverlay = false) {
     this.layerIndex = index;
-    const cfg = getLayerConfig(index);
+    const cfg = this.getLayerConfig(index);
+    this.layerElapsed = 0;
+    this.layerReady = false;
+    this.scoreNotice = null;
+    if (this.tutorialActive) this.skipTutorial();
+    this.bossStarted = false;
+    this.bossDefeated = false;
     this.snow.setTheme(cfg);
     this.paintFloor(cfg.floorStyle);
     this.snow.fillDrifts(index * 2.3 + 1.1, 0.72 + Math.min(0.14, index * 0.04), 0.23);
@@ -553,6 +645,9 @@ export class GameEngine {
     this.sanctuaries = [];
     this.webs = [];
     this.acorns = [];
+    this.pickups = [];
+    this.clearPct = 0;
+    this.clearSampleTimer = 0;
     this.tracks = [];
     this.wyrm = null;
     this.layerStartScore = this.score;
@@ -562,21 +657,29 @@ export class GameEngine {
     this.snow.carveCircle(this.w * 0.5, this.h * 0.54, 78, 0.9);
     this.populateLayer(cfg, cfg.minLayerCount);
 
-    // Roll a unique Weather / Layer Twist so every layer feels fresh!
+    // Roll a unique Weather / Layer Twist (cleanly replaces previous layer's twist!)
     this.activeTwist = pickRandom(LAYER_TWISTS);
-    if (this.activeTwist.meltMult) this.mods.meltSpeed *= this.activeTwist.meltMult;
-    if (this.activeTwist.chainBonus) this.mods.chainSpark += this.activeTwist.chainBonus;
-    if (this.activeTwist.rareBoost) this.mods.rareBoost += this.activeTwist.rareBoost;
-    if (this.activeTwist.shatterMult) this.mods.shatterBonus *= this.activeTwist.shatterMult;
-    if (this.activeTwist.scoreMult) this.mods.scoreMult *= this.activeTwist.scoreMult;
-    if (this.activeTwist.coinMult) this.mods.coinMult *= this.activeTwist.coinMult;
+    this.applyTwistMods(this.activeTwist);
 
-    if (index >= 2) {
+    if (this.endless && index >= 2) {
       this.spawnWyrm();
     }
     if (!showGiftOverlay) {
       this.mode = "PLAYING";
     }
+  }
+
+  getLayerConfig(index) {
+    const cfg = getLayerConfig(index);
+    const area = this.w * this.h;
+    const small = window.matchMedia("(pointer: coarse)").matches;
+    if (!small) return cfg;
+    const density = Math.max(0.42, Math.min(1, area / 600000));
+    return {
+      ...cfg,
+      minLayerCount: Math.max(8, Math.round(cfg.minLayerCount * density)),
+      quota: Math.round(cfg.quota * Math.max(0.75, density))
+    };
   }
 
   populateLayer(cfg, targetCount) {
@@ -690,14 +793,52 @@ export class GameEngine {
       y: cy,
       angle: Math.random() * Math.PI * 2,
       speed: 78,
-      hp: 3,
+      hp: this.endless ? 3 : 5,
+      maxHp: this.endless ? 3 : 5,
       frozenTimer: 0,
       stunFlash: 0,
       turnTimer: 1.4,
       segs,
       ridgeTimer: 0,
     };
-    this.showBanner("⚠ UNDER-SNOW WYRM!", "Track the glowing spine! Freeze (Space) & Turbo Ram (Shift/Q) its head!");
+    this.showBanner("UNDER-SNOW WYRM", "Track the glowing spine — Freeze (Space) & Turbo Ram (Shift/Q) its head!");
+  }
+
+  spawnPickups(x, y, coins = 0, gems = 0) {
+    const coinOrbs = Math.min(8, Math.max(0, Math.round(coins / 6)));
+    for (let i = 0; i < coinOrbs; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = rand(85, 195);
+      this.pickups.push({
+        kind: "coin",
+        value: Math.max(1, Math.round(coins / coinOrbs)),
+        x,
+        y,
+        z: 4,
+        vz: rand(120, 210),
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        life: 9,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+    const gemOrbs = Math.min(5, Math.max(0, Math.round(gems)));
+    for (let i = 0; i < gemOrbs; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = rand(70, 165);
+      this.pickups.push({
+        kind: "gem",
+        value: 1,
+        x,
+        y,
+        z: 6,
+        vz: rand(140, 230),
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        life: 10,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
   }
 
   paintFloor(style) {
@@ -707,67 +848,98 @@ export class GameEngine {
     ctx.clearRect(0, 0, w, h);
 
     if (style === "meadow") {
-      // Rich earthy forest-meadow ground where snow has fallen
-      const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 40, w * 0.5, h * 0.5, Math.max(w, h) * 0.74);
-      grad.addColorStop(0, "#466a44");
+      // Rich sunlit winter-meadow forest floor
+      const grad = ctx.createRadialGradient(w * 0.46, h * 0.42, 40, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
+      grad.addColorStop(0, "#4c7248");
       grad.addColorStop(0.55, "#2f4e37");
-      grad.addColorStop(1, "#1e3229");
+      grad.addColorStop(1, "#1c2d25");
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
 
-      // Organic damp soil & mossy turf patches
-      for (let i = 0; i < 42; i++) {
+      // Soft moss & warm damp loam patches
+      for (let i = 0; i < 48; i++) {
         const px = (i * 223.7 + 40) % w;
         const py = (i * 179.3 + 30) % h;
-        ctx.fillStyle = i % 3 === 0 ? "rgba(86, 68, 48, 0.28)" : "rgba(74, 128, 72, 0.24)";
+        ctx.fillStyle = i % 3 === 0 ? "rgba(92, 68, 46, 0.3)" : i % 2 === 0 ? "rgba(86, 138, 76, 0.25)" : "rgba(42, 74, 52, 0.28)";
         ctx.beginPath();
-        ctx.ellipse(px, py, 34 + (i % 4) * 14, 22 + (i % 3) * 10, (i * 0.9) % 3, 0, Math.PI * 2);
+        ctx.ellipse(px, py, 34 + (i % 5) * 14, 20 + (i % 4) * 10, (i * 0.85) % 3, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Stepping stones & cozy garden path
-      ctx.fillStyle = "rgba(218, 200, 168, 0.24)";
-      for (let i = 0; i < 18; i++) {
-        const t = i / 17;
-        const px = w * (0.1 + t * 0.8) + Math.sin(t * 7) * 55;
-        const py = h * 0.5 + Math.cos(t * 5.2) * (h * 0.22);
+      // Winding hand-laid garden flagstone path
+      for (let i = 0; i < 20; i++) {
+        const t = i / 19;
+        const px = w * (0.06 + t * 0.88) + Math.sin(t * 6.5) * 58;
+        const py = h * 0.52 + Math.cos(t * 5.0) * (h * 0.2);
+        const rx = 25 + (i % 3) * 7;
+        const ry = 15 + (i % 2) * 5;
+        ctx.fillStyle = "rgba(32, 34, 26, 0.3)";
         ctx.beginPath();
-        ctx.ellipse(px, py, 24 + (i % 3) * 6, 15 + (i % 2) * 5, (i * 0.6) % 3, 0, Math.PI * 2);
+        ctx.ellipse(px + 2, py + 4, rx, ry, (i * 0.5) % 3, 0, Math.PI * 2);
         ctx.fill();
+        ctx.fillStyle = i % 2 === 0 ? "rgba(214, 198, 168, 0.38)" : "rgba(186, 174, 152, 0.34)";
+        ctx.strokeStyle = "rgba(74, 62, 48, 0.28)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.ellipse(px, py, rx, ry, (i * 0.5) % 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
       }
 
-      // Frost-dusted grass clusters, clover patches, pebbles & winter berries
-      for (let i = 0; i < 95; i++) {
+      // Cozy fallen russet oak leaves, tiny timber stumps, berries & frost-dusted grass
+      for (let i = 0; i < 110; i++) {
         const x = (i * 197.3) % w;
         const y = (i * 311.7) % h;
-        ctx.strokeStyle = i % 2 === 0 ? "rgba(128, 188, 118, 0.45)" : "rgba(182, 224, 178, 0.36)";
+        ctx.strokeStyle = i % 2 === 0 ? "rgba(134, 192, 118, 0.45)" : "rgba(196, 228, 184, 0.36)";
         ctx.lineWidth = 1.8;
         ctx.beginPath();
         ctx.moveTo(x - 4, y + 4); ctx.lineTo(x - 7, y - 6);
         ctx.moveTo(x, y + 4); ctx.lineTo(x + 1, y - 8);
         ctx.moveTo(x + 4, y + 4); ctx.lineTo(x + 8, y - 5);
         ctx.stroke();
-        if (i % 5 === 0) {
-          ctx.fillStyle = "rgba(232, 92, 108, 0.58)";
+        if (i % 4 === 0) {
+          ctx.fillStyle = i % 8 === 0 ? "rgba(198, 112, 54, 0.5)" : "rgba(222, 166, 72, 0.44)";
           ctx.beginPath();
-          ctx.arc(x + 6, y - 2, 2.8, 0, Math.PI * 2);
+          ctx.ellipse(x + 9, y + 4, 5.5, 2.8, (i * 0.7) % 3, 0, Math.PI * 2);
           ctx.fill();
         }
-        if (i % 7 === 0) {
-          ctx.fillStyle = "rgba(220, 236, 250, 0.25)";
+        if (i % 6 === 0) {
+          ctx.fillStyle = "rgba(218, 78, 86, 0.65)";
           ctx.beginPath();
-          ctx.ellipse(x - 8, y + 5, 7, 4, 0.2, 0, Math.PI * 2);
+          ctx.arc(x + 6, y - 2, 2.5, 0, Math.PI * 2);
+          ctx.arc(x + 9, y - 4, 2, 0, Math.PI * 2);
           ctx.fill();
+        }
+        if (i % 19 === 0) {
+          // Tiny cozy wood-grain tree stump
+          ctx.fillStyle = "#5c3f28";
+          ctx.beginPath(); ctx.ellipse(x - 10, y + 10, 9, 6, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = "#b88e5c";
+          ctx.beginPath(); ctx.ellipse(x - 10, y + 8, 7, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = "#7a5530";
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.ellipse(x - 10, y + 8, 3.5, 2.2, 0, 0, Math.PI * 2); ctx.stroke();
         }
       }
-      this.drawFairyStrings(ctx, w, h, ["#ffd16b", "#ff9e58", "#fff0c4"]);
+      this.drawFairyStrings(ctx, w, h, ["#f6c864", "#ea8a4d", "#fff0c4"]);
     } else if (style === "village") {
-      const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 50, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
-      grad.addColorStop(0, "#5c4338");
-      grad.addColorStop(0.6, "#3f3034");
-      grad.addColorStop(1, "#251e28");
+      // Warm cobbled Alpine town square with amber lantern reflections
+      const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 40, w * 0.5, h * 0.5, Math.max(w, h) * 0.76);
+      grad.addColorStop(0, "#664a3b");
+      grad.addColorStop(0.55, "#423236");
+      grad.addColorStop(1, "#241d25");
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
+
+      // Subtle glowing amber window-light puddles cast across cobblestones
+      const glowSpots = [[0.18, 0.22], [0.82, 0.25], [0.16, 0.76], [0.84, 0.74]];
+      for (const [gx, gy] of glowSpots) {
+        const lg = ctx.createRadialGradient(w * gx, h * gy, 10, w * gx, h * gy, 175);
+        lg.addColorStop(0, "rgba(255, 192, 92, 0.22)");
+        lg.addColorStop(1, "rgba(255, 160, 68, 0)");
+        ctx.fillStyle = lg;
+        ctx.fillRect(0, 0, w, h);
+      }
 
       const stoneW = 54;
       const stoneH = 32;
@@ -775,44 +947,78 @@ export class GameEngine {
         const offset = ((y / stoneH) % 2) * (stoneW / 2);
         for (let x = -stoneW; x < w + stoneW; x += stoneW) {
           const jitter = Math.sin(x * 0.13 + y * 0.29) * 0.5 + 0.5;
-          ctx.fillStyle = `rgba(${132 + jitter * 36}, ${106 + jitter * 28}, ${100 + jitter * 26}, 0.28)`;
+          ctx.fillStyle = `rgba(${132 + jitter * 40}, ${106 + jitter * 30}, ${98 + jitter * 24}, 0.34)`;
+          ctx.strokeStyle = "rgba(28, 18, 18, 0.28)";
+          ctx.lineWidth = 1.2;
           ctx.beginPath();
           ctx.roundRect(x + offset + 3, y + 3, stoneW - 6, stoneH - 6, 7);
           ctx.fill();
+          ctx.stroke();
         }
       }
-      ctx.strokeStyle = "rgba(255, 190, 102, 0.22)";
+
+      // Ornate inlaid brass village plaza compass rose
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      ctx.strokeStyle = "rgba(242, 194, 104, 0.32)";
       ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(w * 0.5, h * 0.5, 120, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeStyle = "rgba(255, 190, 102, 0.14)";
+      ctx.beginPath(); ctx.arc(cx, cy, 118, 0, Math.PI * 2); ctx.stroke();
       ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(cx, cy, 212, 0, Math.PI * 2); ctx.stroke();
+      for (let i = 0; i < 8; i++) {
+        const a = (Math.PI / 4) * i;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * 118, cy + Math.sin(a) * 118);
+        ctx.lineTo(cx + Math.cos(a) * 212, cy + Math.sin(a) * 212);
+        ctx.stroke();
+      }
+      ctx.fillStyle = "rgba(242, 194, 104, 0.16)";
       ctx.beginPath();
-      ctx.arc(w * 0.5, h * 0.5, 220, 0, Math.PI * 2);
-      ctx.stroke();
-      this.drawFairyStrings(ctx, w, h, ["#ffbe55", "#ff7762", "#ffe6b0"]);
+      for (let i = 0; i < 8; i++) {
+        const a = (Math.PI / 4) * i;
+        const r = i % 2 === 0 ? 105 : 46;
+        if (i === 0) ctx.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+        else ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+      }
+      ctx.closePath();
+      ctx.fill();
+      this.drawFairyStrings(ctx, w, h, ["#f6c864", "#e36d54", "#ffe6b0"]);
     } else {
-      const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 30, w * 0.5, h * 0.5, Math.max(w, h) * 0.74);
-      grad.addColorStop(0, "#1f5361");
-      grad.addColorStop(0.55, "#193349");
-      grad.addColorStop(1, "#121f35");
+      // Aurora Crater: etched dark-teal glacial stone & brass astrolabe rings
+      const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 30, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
+      grad.addColorStop(0, "#205a68");
+      grad.addColorStop(0.55, "#183348");
+      grad.addColorStop(1, "#101c30");
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
 
+      const cx = w * 0.5;
+      const cy = h * 0.5;
       for (let i = 1; i <= 5; i++) {
-        ctx.strokeStyle = i % 2 === 0 ? "rgba(74, 230, 198, 0.22)" : "rgba(116, 224, 255, 0.18)";
+        const rad = i * Math.min(w, h) * 0.11;
+        ctx.strokeStyle = i % 2 === 0 ? "rgba(78, 224, 198, 0.28)" : "rgba(242, 200, 112, 0.2)";
         ctx.lineWidth = i === 3 ? 3 : 1.5;
         ctx.setLineDash(i % 2 === 0 ? [12, 10] : []);
-        ctx.beginPath();
-        ctx.arc(w * 0.5, h * 0.5, i * Math.min(w, h) * 0.11, 0, Math.PI * 2);
-        ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.stroke();
       }
       ctx.setLineDash([]);
-      for (let i = 0; i < 38; i++) {
+      // Degree tick marks on outer astrolabe ring
+      const tickR = 3 * Math.min(w, h) * 0.11;
+      ctx.strokeStyle = "rgba(182, 244, 240, 0.24)";
+      ctx.lineWidth = 1.6;
+      for (let i = 0; i < 36; i++) {
+        const a = (Math.PI * 2 * i) / 36;
+        const inner = i % 3 === 0 ? tickR - 12 : tickR - 6;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+        ctx.lineTo(cx + Math.cos(a) * tickR, cy + Math.sin(a) * tickR);
+        ctx.stroke();
+      }
+      // Shimmering crystal shards embedded in glacial slate
+      for (let i = 0; i < 40; i++) {
         const x = (i * 213.7) % w;
         const y = (i * 157.3) % h;
-        ctx.fillStyle = i % 2 === 0 ? "rgba(74, 230, 198, 0.16)" : "rgba(170, 130, 255, 0.16)";
+        ctx.fillStyle = i % 2 === 0 ? "rgba(74, 230, 198, 0.2)" : "rgba(168, 138, 255, 0.18)";
         ctx.beginPath();
         ctx.moveTo(x, y - 16);
         ctx.lineTo(x + 11, y + 6);
@@ -823,9 +1029,9 @@ export class GameEngine {
       this.drawFairyStrings(ctx, w, h, ["#4ae6c6", "#74e0ff", "#c79bff"]);
     }
 
-    // Spawn interactive swaying frost-tipped grass tufts across the ground!
+    // Interactive swaying frost-tipped grass tufts across cleared terrain
     this.grassTufts = [];
-    const tuftCount = style === "meadow" ? 110 : style === "village" ? 65 : 40;
+    const tuftCount = style === "meadow" ? 120 : style === "village" ? 68 : 44;
     for (let i = 0; i < tuftCount; i++) {
       this.grassTufts.push({
         x: ((i * 173.9 + 29) % (w - 40)) + 20,
@@ -1038,13 +1244,15 @@ export class GameEngine {
         this.emitConfetti(s.x, s.y, 12);
       }
       this.showBanner("WYRM DEFEATED!", "A shower of buried gifts burst from the crater!");
+      this.bossDefeated = true;
+      this.checkLayerProgress();
     } else {
       this.awardPoints(byRam ? 520 : 350, this.wyrm.x, this.wyrm.y, byRam ? "RAM CRACK! +" : "CRACK! +", "#74e0ff", 19);
       this.emitConfetti(this.wyrm.x, this.wyrm.y, 12);
     }
   }
 
-  grantCurrency(coins = 0, gems = 0, x = null, y = null) {
+  grantCurrency(coins = 0, gems = 0, x = null, y = null, spawnOrbs = false) {
     const c = Math.round(coins * this.mods.coinMult);
     const g = Math.round(gems);
     if (c <= 0 && g <= 0) return;
@@ -1053,11 +1261,13 @@ export class GameEngine {
     this.runCoins += c;
     this.runGems += g;
     saveMeta(this.meta);
-    if (x !== null && y !== null) {
+    if (spawnOrbs && x !== null && y !== null) {
+      this.spawnPickups(x, y, c, g);
+    } else if (x !== null && y !== null) {
       const parts = [];
-      if (c > 0) parts.push(`+${c}🪙`);
-      if (g > 0) parts.push(`+${g}💎`);
-      this.spawnPopup(x, y, parts.join(" "), "#ffe082", 14);
+      if (c > 0) parts.push(`+${c} Coins`);
+      if (g > 0) parts.push(`+${g} Gems`);
+      this.spawnPopup(x, y, parts.join(" · "), "#f2c45a", 14);
     }
     if (this.cb.onMetaChange) this.cb.onMetaChange(this.meta);
   }
@@ -1072,7 +1282,7 @@ export class GameEngine {
       this.sound.playLayerClear();
       this.grantCurrency(75, 3);
       this.emitConfetti(this.plow.x, this.plow.y, 28);
-      this.showBanner(`⭐ LEVEL UP! DRIVER LVL ${after}`, `Permanent perks boosted! +75 🪙  +3 💎`);
+      this.showBanner(`LEVEL UP · DRIVER LVL ${after}`, `Permanent perks boosted! +75 Coins · +3 Gems`);
       if (after >= 5) this.unlockMilestone("level_5");
     }
     saveMeta(this.meta);
@@ -1085,7 +1295,7 @@ export class GameEngine {
     if (!m) return;
     this.meta.milestones.push(id);
     this.grantCurrency(0, m.gems);
-    this.spawnPopup(this.w * 0.5, 162, `🏆 ${m.name} (+${m.gems}💎)`, "#4ae6c6", 15);
+    this.spawnPopup(this.w * 0.5, 162, `MILESTONE: ${m.name} (+${m.gems} Gems)`, "#4ae6c6", 15);
     saveMeta(this.meta);
     if (this.cb.onMetaChange) this.cb.onMetaChange(this.meta);
   }
@@ -1099,7 +1309,7 @@ export class GameEngine {
       saveMeta(this.meta);
       const info = SURPRISE_MAP[type];
       if (info && this.mode === "PLAYING") {
-        this.spawnPopup(this.w * 0.5, 134, `NEW: ${info.icon} ${info.name} (+5💎)`, "#ffbe55", 16);
+        this.spawnPopup(this.w * 0.5, 134, `DISCOVERED: ${info.name} (+5 Gems)`, "#f2c45a", 16);
       }
       if (this.cb.onMetaChange) this.cb.onMetaChange(this.meta);
     }
@@ -1117,7 +1327,7 @@ export class GameEngine {
     }
   }
 
-  awardPoints(base, x, y, prefix = "+", color = "#ffbe55", size = 18) {
+  awardPoints(base, x, y, prefix = "+", color = "#ffbe55", size = 18, reason = null) {
     const mult = this.combo * this.mods.scoreMult;
     const pts = Math.round(base * mult);
     this.score += pts;
@@ -1125,7 +1335,14 @@ export class GameEngine {
       this.meta.bestScore = this.score;
       saveMeta(this.meta);
     }
-    this.spawnPopup(x, y - 16, `${prefix}${pts.toLocaleString()}`, color, size);
+    const label = reason || prefix.replace(/[!+]/g, "").trim() || "Snow cleared";
+    const now = this.time || 0;
+    if (this.scoreNotice && this.scoreNotice.label === label && now - this.scoreNotice.at < 0.7) {
+      this.scoreNotice.points += pts;
+      this.scoreNotice.at = now;
+    } else {
+      this.scoreNotice = { label, points: pts, multiplier: mult, at: now };
+    }
     return pts;
   }
 
@@ -1148,28 +1365,28 @@ export class GameEngine {
 
     if (e.type === "gift") {
       this.sound.playGift(this.combo);
-      this.awardPoints(125, e.x, e.y, "+", "#ffbe55", 18);
-      this.grantCurrency(8 + Math.min(12, this.combo), 0);
-      this.warmth = Math.min(100, this.warmth + 11);
-      this.shockwave(e.x, e.y, shockR, "#ffbe55", true);
+      this.awardPoints(125, e.x, e.y, "+", "#f2c45a", 18, SURPRISE_MAP[e.type]?.name || e.type);
+      this.grantCurrency(8 + Math.min(12, this.combo), 0, e.x, e.y, true);
+      this.addWarmth(11);
+      this.shockwave(e.x, e.y, shockR, "#f2c45a", true);
       this.emitConfetti(e.x, e.y, 14);
       this.maybeChainSpark(e.x, e.y);
     } else if (e.type === "postcard") {
       this.sound.playGift(this.combo + 1);
-      this.awardPoints(165, e.x, e.y, "💌 +", "#ffe6bd", 18);
+      this.awardPoints(165, e.x, e.y, "+", "#f5e3be", 18, SURPRISE_MAP[e.type]?.name || e.type);
       this.spawnPopup(e.x, e.y + 8, pickRandom(POSTCARD_NOTES), "#fff3d6", 13);
-      this.warmth = Math.min(100, this.warmth + 14);
-      this.shockwave(e.x, e.y, shockR * 0.85, "#ffe6bd", false);
+      this.addWarmth(14);
+      this.shockwave(e.x, e.y, shockR * 0.85, "#f5e3be", false);
     } else if (e.type === "thermos") {
       this.sound.playOverdrive();
       this.overdriveTimer = Math.max(this.overdriveTimer, 5.2);
-      this.warmth = Math.min(100, this.warmth + 26);
-      this.awardPoints(190, e.x, e.y, "OVERDRIVE! +", "#ff9b3d", 20);
+      this.addWarmth(26);
+      this.awardPoints(190, e.x, e.y, "OVERDRIVE! +", "#ff9b3d", 20, SURPRISE_MAP[e.type]?.name || e.type);
       this.rings.push({ x: e.x, y: e.y, r: 8, maxR: 135, color: "#ff9b3d", life: 0.45, maxLife: 0.45, width: 6 });
       this.emitConfetti(e.x, e.y, 14);
     } else if (e.type === "pinecone") {
       this.sound.playMirror(this.combo);
-      this.awardPoints(210, e.x, e.y, "ACORN BURST +", "#ffcf66", 19);
+      this.awardPoints(210, e.x, e.y, "ACORN BURST +", "#ffcf66", 19, SURPRISE_MAP[e.type]?.name || e.type);
       this.snow.carveCircle(e.x, e.y, 88, 0.85);
       for (let i = 0; i < 5; i++) {
         const ang = (Math.PI * 2 * i) / 5 + rand(-0.2, 0.2);
@@ -1184,9 +1401,9 @@ export class GameEngine {
     } else if (e.type === "mirror") {
       this.sound.playMirror(this.combo);
       this.bumpCombo();
-      this.awardPoints(270, e.x, e.y, "✦ +", "#74e0ff", 22);
-      this.grantCurrency(22, 1, e.x, e.y - 34);
-      this.warmth = Math.min(100, this.warmth + 18);
+      this.awardPoints(270, e.x, e.y, "+", "#74e0ff", 22, SURPRISE_MAP[e.type]?.name || e.type);
+      this.grantCurrency(22, 1, e.x, e.y, true);
+      this.addWarmth(18);
       this.shockwave(e.x, e.y, shockR * 1.48, "#74e0ff", true);
       this.rings.push({ x: e.x, y: e.y, r: 8, maxR: shockR * 1.85, color: "#ffbe55", life: 0.55, maxLife: 0.55, width: 4 });
       this.emitConfetti(e.x, e.y, 24);
@@ -1196,33 +1413,33 @@ export class GameEngine {
       this.snapCooldown = 0;
       this.ramCooldown = 0;
       this.sonarCooldown = 0;
-      this.awardPoints(200, e.x, e.y, "CHARGED! +", "#ffd870", 20);
+      this.awardPoints(200, e.x, e.y, "CHARGED! +", "#ffd870", 20, SURPRISE_MAP[e.type]?.name || e.type);
       this.triggerSonarPing(true);
     } else if (e.type === "cracker") {
       this.sound.playCracker();
-      this.awardPoints(250, e.x, e.y, "BOOM! +", "#ff6859", 22);
+      this.awardPoints(250, e.x, e.y, "BOOM! +", "#ff6859", 22, SURPRISE_MAP[e.type]?.name || e.type);
       this.hitstop = Math.max(this.hitstop, 0.055);
       this.shake = Math.max(this.shake, 14);
       this.shockwave(e.x, e.y, 195 * this.mods.shockScale, "#ff7854", true);
       this.emitConfetti(e.x, e.y, 28);
     } else if (e.type === "musicbox") {
       this.sound.playMusicBox();
-      this.awardPoints(185, e.x, e.y, "♪ +", "#f5a4ff", 20);
+      this.awardPoints(185, e.x, e.y, "♪ +", "#f5a4ff", 20, SURPRISE_MAP[e.type]?.name || e.type);
       this.comboTimer = this.comboDuration * this.mods.comboDecayScale * 1.35;
-      this.warmth = Math.min(100, this.warmth + 14);
+      this.addWarmth(14);
       this.rings.push({ x: e.x, y: e.y, r: 10, maxR: 280, color: "#f5a4ff", life: 0.65, maxLife: 0.65, width: 5 });
       for (const other of this.entities) {
         if (other.state !== "popped" && other.isThreat && dist(e.x, e.y, other.x, other.y) < 280) {
           other.state = "frozen";
           other.frozenTimer = 5.5;
           other.reveal = Math.max(other.reveal, 0.7);
-          this.spawnPopup(other.x, other.y - 20, "CHILLED!", "#8cf0ff", 14);
+
         }
       }
       this.snow.carveCircle(e.x, e.y, shockR * 0.9, 0.8);
     } else if (e.type === "vent") {
       this.sound.playSteamVent();
-      this.awardPoints(210, e.x, e.y, "STEAM +", "#fff4df", 20);
+      this.awardPoints(210, e.x, e.y, "STEAM +", "#fff4df", 20, SURPRISE_MAP[e.type]?.name || e.type);
       this.shake = Math.max(this.shake, 10);
       this.hitstop = Math.max(this.hitstop, 0.045);
       for (let t = -320; t <= 320; t += 44) {
@@ -1240,18 +1457,18 @@ export class GameEngine {
       }
     } else if (e.type === "lantern") {
       this.sound.playLayerClear();
-      this.awardPoints(250, e.x, e.y, "SANCTUARY +", "#4ae6c6", 20);
-      this.warmth = Math.min(100, this.warmth + 30);
+      this.awardPoints(250, e.x, e.y, "SANCTUARY +", "#4ae6c6", 20, SURPRISE_MAP[e.type]?.name || e.type);
+      this.addWarmth(30);
       this.sanctuaries.push({ x: e.x, y: e.y, r: 98 });
       this.snow.carveCircle(e.x, e.y, 114, 0.95);
       this.rings.push({ x: e.x, y: e.y, r: 10, maxR: 135, color: "#4ae6c6", life: 0.6, maxLife: 0.6, width: 5 });
     } else if (e.type === "egg") {
       if (source === "snap") {
         this.sound.playShatter();
-        this.awardPoints(340, e.x, e.y, "PERFECT SNAP +", "#74e0ff", 21);
+        this.awardPoints(340, e.x, e.y, "PERFECT SNAP +", "#74e0ff", 21, SURPRISE_MAP[e.type]?.name || e.type);
       } else {
         this.sound.playFrostSnap();
-        this.awardPoints(190, e.x, e.y, "CRYO BURST +", "#74e0ff", 18);
+        this.awardPoints(190, e.x, e.y, "CRYO BURST +", "#74e0ff", 18, SURPRISE_MAP[e.type]?.name || e.type);
       }
       this.rings.push({ x: e.x, y: e.y, r: 10, maxR: 205, color: "#74e0ff", life: 0.5, maxLife: 0.5, width: 6 });
       this.snow.carveCircle(e.x, e.y, 95, 0.85);
@@ -1266,8 +1483,8 @@ export class GameEngine {
       this.sound.playCritter();
       this.crittersRescued++;
       this.bumpBounty("critters", 1);
-      this.warmth = Math.min(100, this.warmth + 15);
-      this.awardPoints(175, e.x, e.y, "RESCUED +", "#4ae6c6", 18);
+      this.addWarmth(15);
+      this.awardPoints(175, e.x, e.y, "RESCUED +", "#4ae6c6", 18, SURPRISE_MAP[e.type]?.name || e.type);
       this.shockwave(e.x, e.y, 82 * this.mods.shockScale, "#4ae6c6", false);
       this.spawnCritter(e.type, e.x, e.y);
       this.emitConfetti(e.x, e.y, 10);
@@ -1300,8 +1517,8 @@ export class GameEngine {
       byRam ? "#ffd66b" : "#8cf0ff",
       byRam ? 24 : 21
     );
-    this.grantCurrency(e.type === "yeti" ? 32 : e.type === "mimic" ? 26 : 16, e.type === "yeti" || e.type === "mimic" ? 1 : 0);
-    this.warmth = Math.min(100, this.warmth + 16);
+    this.grantCurrency(e.type === "yeti" ? 32 : e.type === "mimic" ? 26 : 16, e.type === "yeti" || e.type === "mimic" ? 1 : 0, e.x, e.y, true);
+    this.addWarmth(16);
     this.shockwave(e.x, e.y, 134 * this.mods.shockScale, byRam ? "#ffbe55" : "#8cf0ff", true);
     for (let i = 0; i < 22; i++) {
       const ang = Math.random() * Math.PI * 2;
@@ -1362,21 +1579,36 @@ export class GameEngine {
   }
 
   checkLayerProgress() {
-    if (this.mode !== "PLAYING") return;
-    const cfg = getLayerConfig(this.layerIndex);
-    if (this.score - this.layerStartScore >= cfg.quota) {
-      this.sound.playLayerClear();
-      this.grantCurrency(65 + this.layerIndex * 25, 3 + this.layerIndex);
-      this.grantXp(90 + this.layerIndex * 30);
-      this.emitConfetti(this.w * 0.5, this.h * 0.45, 42);
-      if (!this.endless && this.layerIndex >= 2) {
-        this.mode = "VICTORY";
-        if (this.cb.onEnd) this.cb.onEnd(this.getEndStats(true));
-      } else {
-        this.mode = "UPGRADE";
-        if (this.cb.onUpgrade) this.cb.onUpgrade(this.pickUpgradeChoices(), this.layerIndex + 1);
+    if (this.mode !== "PLAYING" || window.__freeRide || this.tutorialActive || this.layerReady) return;
+    const cfg = this.getLayerConfig(this.layerIndex);
+    if (this.score - this.layerStartScore < cfg.quota || this.layerElapsed < (cfg.minSeconds || 0)) return;
+    if (!this.endless && this.layerIndex === 2 && !this.bossDefeated) {
+      if (!this.bossStarted) {
+        this.bossStarted = true;
+        this.spawnWyrm();
+        this.showBanner("FINAL BOSS", "Defeat the Snow-Wyrm to complete the expedition.");
       }
+      return;
     }
+    this.layerReady = true;
+    this.showBanner("LAYER COMPLETE", "Keep exploring or continue when you are ready.");
+  }
+
+  continueLayer() {
+    if (this.mode !== "PLAYING" || !this.layerReady || this.tutorialActive) return;
+    this.layerReady = false;
+    this.sound.playLayerClear();
+    this.grantCurrency(65 + this.layerIndex * 25, 3 + this.layerIndex);
+    this.grantXp(90 + this.layerIndex * 30);
+    this.emitConfetti(this.w * 0.5, this.h * 0.45, 42);
+    if (!this.endless && this.layerIndex >= 2) {
+      this.mode = "VICTORY";
+      if (this.cb.onEnd) this.cb.onEnd(this.getEndStats(true));
+    } else {
+      this.mode = "UPGRADE";
+      if (this.cb.onUpgrade) this.cb.onUpgrade(this.pickUpgradeChoices(), this.layerIndex + 1);
+    }
+    this.syncHUD();
   }
 
   pickUpgradeChoices() {
@@ -1405,17 +1637,17 @@ export class GameEngine {
     else if (id === "magnet") { this.mods.rareBoost += 1; this.mods.scoreMult *= 1.25; }
 
     this.loadLayer(this.layerIndex + 1, false);
-    const cfg = getLayerConfig(this.layerIndex);
+    const cfg = this.getLayerConfig(this.layerIndex);
     const twistTxt = this.activeTwist ? ` · ${this.activeTwist.name}` : "";
     this.showBanner(`LAYER ${this.layerIndex + 1} · ${cfg.name.toUpperCase()}${twistTxt}`, `Equipped ${up.icon} ${up.name}!`);
     this.syncHUD();
   }
 
   damagePlayer(srcX, srcY, reason = "Frostbite!") {
-    if (this.invulnTimer > 0 || this.mode !== "PLAYING") return;
+    if (window.__freeRide || this.invulnTimer > 0 || this.mode !== "PLAYING") return;
     this.sound.playDamage();
     this.hearts -= 1;
-    this.invulnTimer = 1.65 + this.mods.extraInvuln;
+    this.invulnTimer = 0.9 + this.mods.extraInvuln;
     this.shake = 16;
     this.hitstop = 0.06;
     this.combo = 1;
@@ -1462,7 +1694,7 @@ export class GameEngine {
 
   triggerBlizzard() {
     this.blizzardCount++;
-    const cfg = getLayerConfig(this.layerIndex);
+    const cfg = this.getLayerConfig(this.layerIndex);
     this.blizzardTimer = cfg.blizzardTime;
     this.sound.playBlizzard();
     this.snow.addBlizzardLayer(this.blizzardCount * 1.9 + this.layerIndex, 0.52, this.sanctuaries);
@@ -1471,7 +1703,30 @@ export class GameEngine {
     for (let i = 0; i < 45; i++) {
       this.spawnParticle(rand(0, this.w), rand(0, this.h * 0.4), rand(180, 420), rand(80, 220), "rgba(245,250,255,0.85)", rand(3, 7), rand(0.5, 1.1), 40);
     }
-    this.showBanner("❄ BLIZZARD WAVE!", "Fresh drifts rolled in — new surprises buried underneath!");
+    this.showBanner("BLIZZARD WAVE", "Fresh drifts rolled in — new surprises buried underneath!");
+  }
+
+  getPauseSnapshot() {
+    const cfg = this.getLayerConfig(this.layerIndex);
+    return {
+      layerNum: this.layerIndex + 1,
+      layerName: cfg.name,
+      twist: this.activeTwist,
+      score: this.score,
+      bestScore: this.meta.bestScore,
+      combo: this.combo,
+      bestCombo: this.bestComboRun,
+      clearPct: this.clearPct,
+      warmth: Math.round(this.warmth),
+      hearts: this.hearts,
+      maxHearts: this.maxHearts,
+      giftsOpened: this.giftsOpened,
+      threatsShattered: this.threatsShattered,
+      crittersRescued: this.crittersRescued,
+      relics: this.relics,
+      qualityMode: this.meta.qualityMode,
+      plowName: this.getActivePlow().name,
+    };
   }
 
   getEndStats(victory) {
@@ -1485,6 +1740,7 @@ export class GameEngine {
       threatsShattered: this.threatsShattered,
       crittersRescued: this.crittersRescued,
       layerReached: this.layerIndex + 1,
+      clearPct: this.clearPct,
       runCoins: this.runCoins,
       runGems: this.runGems,
       runXp: this.runXp,
@@ -1530,7 +1786,9 @@ export class GameEngine {
   }
 
   spawnPopup(x, y, text, color = "#ffbe55", size = 18) {
-    this.popups.push({ x, y, vy: -52, text, color, size, life: 1.05, maxLife: 1.05 });
+    const limit = window.matchMedia("(pointer: coarse)").matches ? 2 : 4;
+    if (this.popups.length >= limit) this.popups.shift();
+    this.popups.push({ x, y, vy: -36, text, color, size, life: 0.72, maxLife: 0.72 });
   }
 
   // ===== Main Update Loop =====
@@ -1577,6 +1835,11 @@ export class GameEngine {
       this.hitstop -= dt;
       return;
     }
+    if (!this.tutorialActive && !window.__freeRide) {
+      this.layerElapsed += dt;
+      this.checkLayerProgress();
+      if (this.mode !== "PLAYING") return;
+    }
 
     // Cooldowns & timers
     if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
@@ -1593,8 +1856,14 @@ export class GameEngine {
 
     // Warmth drain (paused gently during Boot Camp tutorial step 0-2)
     const drainScale = this.tutorialActive ? 0.25 : 1;
-    const drainRate = (2.0 + this.layerIndex * 0.45) * this.mods.warmthDrainScale * drainScale;
-    this.warmth = Math.max(0, this.warmth - drainRate * dt);
+    const drainRate = (0.8 + this.layerIndex * 0.16) * this.mods.warmthDrainScale * drainScale;
+    this.warmth = Math.max(0, this.warmth - (window.__freeRide ? 0 : drainRate * 1.6) * dt);
+    if (this.warmth > 0 && this.warmth < 25) {
+      if (this.time - this.lastWarmthWarn > 2.2) {
+        this.lastWarmthWarn = this.time;
+        this.sound.playLowWarmth();
+      }
+    }
     if (this.warmth <= 0) {
       if (this.phoenixReviveAvailable) {
         this.phoenixRevive();
@@ -1607,7 +1876,7 @@ export class GameEngine {
     }
 
     if (!this.tutorialActive) {
-      this.blizzardTimer -= dt;
+      if (!window.__freeRide) this.blizzardTimer -= dt;
       if (this.blizzardTimer <= 0) this.triggerBlizzard();
     }
 
@@ -1615,14 +1884,36 @@ export class GameEngine {
     this.updateEntities(dt);
     this.updateWebs(dt);
     this.updateAcorns(dt);
+    this.updatePickups(dt);
     this.updateWyrm(dt);
     this.updateCritters(dt);
     this.updatePenguins(dt);
     this.updateVfx(dt);
 
+    this.clearSampleTimer += dt;
+    if (this.clearSampleTimer >= 0.4) {
+      this.clearSampleTimer = 0;
+      this.clearPct = this.snow.getClearPercent();
+    }
+
     const alive = this.entities.filter((e) => e.state !== "popped");
     this.entities = alive;
-    const cfg = getLayerConfig(this.layerIndex);
+    // Tutorial step 3 soft-lock protection: ensure a target crab always exists
+    if (this.tutorialActive && this.tutorialStep === 3) {
+      const hasThreat = alive.some((e) => e.isThreat && (e.state === "waking" || e.state === "active" || e.state === "frozen"));
+      if (!hasThreat) {
+        const crab = this.spawnEntity("crab", {
+          x: clamp(this.plow.x + 145, 100, this.w - 100),
+          y: clamp(this.plow.y + 45, 140, this.h - 90),
+        });
+        crab.state = "waking";
+        crab.wakeProgress = 0.25;
+        crab.reveal = 0.8;
+        this.snow.carveCircle(crab.x, crab.y, 44, 0.85);
+        this.tutorialTargetId = crab.id;
+      }
+    }
+    const cfg = this.getLayerConfig(this.layerIndex);
     if (alive.length < Math.max(12, Math.floor(cfg.minLayerCount * 0.62))) {
       this.populateLayer(cfg, cfg.minLayerCount - 2);
     }
@@ -1737,20 +2028,31 @@ export class GameEngine {
   }
 
   updateTitle(dt) {
+    let tx, ty;
     if (this.pointer.inside) {
-      const dx = this.pointer.x - this.plow.x;
-      const dy = this.pointer.y - this.plow.y;
-      if (Math.hypot(dx, dy) > 2) {
-        this.plow.angle = lerpAngle(this.plow.angle, Math.atan2(dy, dx), Math.min(1, dt * 14));
-        this.plow.x += dx * Math.min(1, dt * 14);
-        this.plow.y += dy * Math.min(1, dt * 14);
-      }
-      const removed = this.snow.carveCircle(this.plow.x + Math.cos(this.plow.angle) * 14, this.plow.y + Math.sin(this.plow.angle) * 14, 48, 0.22);
-      if (removed > 0.1) this.emitBladePlume(this.plow.x, this.plow.y, this.plow.angle, 0.85);
-      this.sound.updateBrush(removed > 0.02 ? Math.min(0.65, removed * 0.3) : 0, false);
+      tx = this.pointer.x;
+      ty = this.pointer.y;
     } else {
-      this.sound.updateBrush(0, false);
+      // Cozy figure-8 attract-mode snowplow cruising behind the title card
+      const portrait = this.w <= 600;
+      tx = this.w * (portrait ? 0.53 : 0.76) + Math.sin(this.time * 0.25) * this.w * 0.018;
+      ty = this.h * (portrait ? 0.24 : 0.50) + Math.sin(this.time * 0.5) * this.h * 0.018;
     }
+    const dx = tx - this.plow.x;
+    const dy = ty - this.plow.y;
+    if (Math.hypot(dx, dy) > 2) {
+      this.plow.angle = lerpAngle(this.plow.angle, Math.atan2(dy, dx), Math.min(1, dt * (this.pointer.inside ? 14 : 6)));
+      this.plow.x += dx * Math.min(1, dt * (this.pointer.inside ? 14 : 4));
+      this.plow.y += dy * Math.min(1, dt * (this.pointer.inside ? 14 : 4));
+    }
+    const removed = this.snow.carveCircle(this.plow.x + Math.cos(this.plow.angle) * 14, this.plow.y + Math.sin(this.plow.angle) * 14, 48, 0.22);
+    if (removed > 0.1) {
+      this.plow.snowPush = Math.min(1, this.plow.snowPush + removed * 0.22);
+      this.emitBladePlume(this.plow.x, this.plow.y, this.plow.angle, 0.85);
+    } else {
+      this.plow.snowPush = Math.max(0, this.plow.snowPush - dt * 2.5);
+    }
+    this.sound.updateBrush(this.pointer.inside && removed > 0.02 ? Math.min(0.65, removed * 0.3) : 0, false);
     this.titleClearRespawn += dt;
     if (this.titleClearRespawn > 14) {
       this.titleClearRespawn = 0;
@@ -1907,7 +2209,7 @@ export class GameEngine {
 
     if (w.frozenTimer > 0) {
       w.frozenTimer -= dt;
-      if (this.pointer.down && dist(this.plow.x, this.plow.y, w.x, w.y) < 64 * this.mods.brushScale) {
+      if ((this.pointer.down || this.overdriveTimer > 0) && dist(this.plow.x, this.plow.y, w.x, w.y) < 64 * this.mods.brushScale) {
         this.damageWyrm(false);
       }
       return;
@@ -2003,6 +2305,38 @@ export class GameEngine {
     }
   }
 
+  updatePickups(dt) {
+    const px = this.plow.x;
+    const py = this.plow.y;
+    for (let i = this.pickups.length - 1; i >= 0; i--) {
+      const pk = this.pickups[i];
+      pk.life -= dt;
+      if (pk.life <= 0) { this.pickups.splice(i, 1); continue; }
+      // Hop physics
+      pk.x = clamp(pk.x + pk.vx * dt, 24, this.w - 24);
+      pk.y = clamp(pk.y + pk.vy * dt, 62, this.h - 24);
+      pk.vx *= 0.92;
+      pk.vy *= 0.92;
+      pk.z += pk.vz * dt;
+      pk.vz -= 520 * dt;
+      if (pk.z < 0) { pk.z = 0; pk.vz = Math.abs(pk.vz) * 0.36; }
+
+      // Magnetic homing pull once bounced
+      const d = dist(pk.x, pk.y, px, py);
+      if (pk.life < 8.6 || d < 165) {
+        const pull = Math.min(620, 220 + (8.6 - Math.min(8.6, pk.life)) * 260);
+        const ang = Math.atan2(py - pk.y, px - pk.x);
+        pk.x += Math.cos(ang) * pull * dt;
+        pk.y += Math.sin(ang) * pull * dt;
+      }
+      if (d < 34) {
+        this.sound.playCoin();
+        this.spawnParticle(px, py, rand(-40, 40), rand(-50, 20), pk.kind === "gem" ? "#7ae6e6" : "#f2c45a", 3.5, 0.25, 0);
+        this.pickups.splice(i, 1);
+      }
+    }
+  }
+
   updatePenguins(dt) {
     for (const p of this.penguins) {
       p.wobble += dt * 10;
@@ -2055,7 +2389,10 @@ export class GameEngine {
   render() {
     const ctx = this.ctx;
     ctx.save();
-    if (this.shake > 0.2) ctx.translate(rand(-this.shake, this.shake), rand(-this.shake, this.shake));
+    if (this.shake > 0.2 && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const shake = this.shake * (window.matchMedia("(pointer: coarse)").matches ? 0.25 : 0.6);
+      ctx.translate(rand(-shake, shake), rand(-shake, shake));
+    }
 
     ctx.drawImage(this.floorCanvas, 0, 0, this.w, this.h);
 
@@ -2085,14 +2422,21 @@ export class GameEngine {
       ctx.fill();
     }
 
-    // Under-snow entities (partially masked by the sculpted snowfield!)
-    for (const e of this.entities) {
-      if (e.state !== "popped") this.drawEntityBase(ctx, e);
+    // Under-snow entities (skip waking/active/frozen threats — they render cleanly above snow!)
+    if (!this.diorama.drawBuriedObjects(ctx, this.entities, this.w, this.h, this.dpr)) {
+      for (const e of this.entities) {
+        if (e.state === "popped") continue;
+        if (e.isThreat && (e.state === "waking" || e.state === "active" || e.state === "frozen")) continue;
+        this.drawEntityBase(ctx, e);
+      }
     }
-    if (this.wyrm) drawWyrmSprite(ctx, this.wyrm, this.time);
+    if (this.wyrm && this.wyrm.frozenTimer <= 0) drawWyrmSprite(ctx, this.wyrm, this.time);
 
     // Real-time 3D-shaded sculpted height-map snowfield
-    this.snow.draw(ctx);
+    if (!this.diorama.drawTerrain(ctx, this.snow, this.w, this.h, this.dpr)) {
+      this.snow.draw(ctx);
+    }
+    this.diorama.drawBuriedObjects(ctx, this.entities, this.w, this.h, this.dpr, true);
 
     // Frost-webs on top of snow
     for (const wb of this.webs) this.drawWeb(ctx, wb);
@@ -2106,6 +2450,11 @@ export class GameEngine {
     this.drawCritters(ctx);
     this.drawPenguins(ctx);
 
+    // Magnetic bouncing coin & gem loot orbs
+    for (const pk of this.pickups) {
+      drawPickupSprite(ctx, pk, this.time);
+    }
+
     // Acorn sparks in flight
     for (const a of this.acorns) {
       ctx.fillStyle = "#ffd86b";
@@ -2118,10 +2467,18 @@ export class GameEngine {
     }
 
     // Turbo Ram afterimages
+    const activeColors = this.getActivePlow().colors;
     for (const img of this.afterimages) {
       ctx.save();
       ctx.globalAlpha = (img.life / 0.22) * 0.38;
-      drawSnowplow(ctx, img.x, img.y, img.angle, { time: this.time, scale: 0.92, ramming: true, bladeWidth: 54 * this.mods.brushScale });
+      drawSnowplow(ctx, img.x, img.y, img.angle, {
+        time: this.time,
+        scale: 0.92,
+        ramming: true,
+        bladeWidth: 54 * this.mods.brushScale,
+        colors: activeColors,
+        lowQuality: this.lowQuality,
+      });
       ctx.restore();
     }
 
@@ -2172,32 +2529,78 @@ export class GameEngine {
       ctx.fill();
     }
 
+    // Soft alpine evergreen framing with tiny glowing fairy bulbs
+    if (!this.diorama.ready) {
+      drawPineBorder(ctx, this.w, this.h, this.time, getLayerConfig(this.layerIndex).floorStyle);
+    }
+
     // Fever Thaw / Overdrive golden screen edge shimmer!
     if (this.mode === "PLAYING" && (this.combo >= 8 || this.overdriveTimer > 0)) {
       const pulse = 0.14 + Math.sin(this.time * 7) * 0.05;
-      ctx.strokeStyle = `rgba(255, 194, 84, ${pulse})`;
+      ctx.strokeStyle = `rgba(242, 196, 90, ${pulse})`;
       ctx.lineWidth = 18;
       ctx.strokeRect(0, 0, this.w, this.h);
     }
 
-    // Floating popups
+    // Low-Warmth creeping frost vignette + delicate crystal frost ferns
+    if (this.mode === "PLAYING" && this.warmth < 32) {
+      const strength = 1 - this.warmth / 32;
+      const cold = strength * (0.48 + Math.sin(this.time * 5.2) * 0.12);
+      const vg = ctx.createRadialGradient(this.w * 0.5, this.h * 0.5, Math.min(this.w, this.h) * 0.26, this.w * 0.5, this.h * 0.5, Math.max(this.w, this.h) * 0.68);
+      vg.addColorStop(0, "rgba(116, 224, 255, 0)");
+      vg.addColorStop(1, `rgba(116, 224, 255, ${cold.toFixed(3)})`);
+      ctx.fillStyle = vg;
+      ctx.fillRect(0, 0, this.w, this.h);
+      drawFrostFerns(ctx, this.w, this.h, strength, this.time);
+    }
+
+    // Floating popups (warm storybook display pop with scale settle)
     for (const pop of this.popups) {
       ctx.save();
+      const progress = 1 - pop.life / pop.maxLife;
+      const scale = progress < 0.14 ? 0.72 + (progress / 0.14) * 0.42 : 1.14 - Math.min(0.14, (progress - 0.14) * 0.6);
+      ctx.translate(pop.x, pop.y);
+      ctx.scale(scale, scale);
       ctx.globalAlpha = Math.min(1, (pop.life / pop.maxLife) * 1.4);
-      ctx.font = `900 ${pop.size}px Inter, Segoe UI, system-ui, sans-serif`;
+      ctx.font = `800 ${pop.size}px "Trebuchet MS", "Segoe UI", system-ui, sans-serif`;
       ctx.textAlign = "center";
-      ctx.strokeStyle = "rgba(12, 22, 38, 0.85)";
+      ctx.strokeStyle = "rgba(22, 18, 16, 0.88)";
       ctx.lineWidth = 4;
-      ctx.strokeText(pop.text, pop.x, pop.y);
+      ctx.lineJoin = "round";
+      ctx.strokeText(pop.text, 0, 0);
       ctx.fillStyle = pop.color;
-      ctx.fillText(pop.text, pop.x, pop.y);
+      ctx.fillText(pop.text, 0, 0);
       ctx.restore();
     }
 
     // The illustrated Snowplow cursor!
-    if (this.pointer.inside || this.mode === "PLAYING") {
+    if (this.pointer.inside || this.mode === "PLAYING" || this.mode === "TITLE") {
       const snapCd = this.snapMaxCooldown * this.mods.snapCdScale;
       const ramCd = this.ramMaxCooldown * this.mods.ramCdScale;
+      const sonarCd = this.sonarMaxCooldown * this.mods.sonarCdScale;
+      const plowScale = (1 + (this.mods.brushScale - 1) * 0.35) *
+        (this.mode === "TITLE" ? (this.w <= 600 ? 2 : 2.7) : 1);
+      if (this.diorama.ready) {
+        ctx.save();
+        ctx.translate(this.plow.x, this.plow.y);
+        const glow = ctx.createRadialGradient(0, 0, 3, 0, 0, 74 * plowScale);
+        glow.addColorStop(0, "rgba(255, 203, 124, .24)");
+        glow.addColorStop(1, "rgba(255, 203, 124, 0)");
+        ctx.fillStyle = glow;
+        ctx.fillRect(-74 * plowScale, -74 * plowScale, 148 * plowScale, 148 * plowScale);
+        ctx.rotate(this.plow.angle);
+        ctx.scale(plowScale, plowScale);
+        const beam = ctx.createLinearGradient(24, 0, 125, 0);
+        beam.addColorStop(0, "rgba(255, 223, 160, .24)");
+        beam.addColorStop(1, "rgba(255, 223, 160, 0)");
+        ctx.fillStyle = beam;
+        ctx.beginPath();
+        ctx.moveTo(24, -12); ctx.lineTo(125, -42); ctx.lineTo(125, 42); ctx.lineTo(24, 12);
+        ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+      if (!this.diorama.drawPlow(ctx, this.plow, this.getActivePlow().colors,
+        this.mods.brushScale, this.w, this.h, this.dpr, plowScale)) {
       drawSnowplow(ctx, this.plow.x, this.plow.y, this.plow.angle, {
         time: this.time,
         scale: 1 + (this.mods.brushScale - 1) * 0.35,
@@ -2208,10 +2611,12 @@ export class GameEngine {
         bladeWidth: 54 * this.mods.brushScale,
         snapPct: Math.max(0, Math.min(1, 1 - this.snapCooldown / snapCd)),
         ramPct: Math.max(0, Math.min(1, 1 - this.ramCooldown / ramCd)),
+        sonarPct: Math.max(0, Math.min(1, 1 - this.sonarCooldown / sonarCd)),
         snowPush: this.plow.ramTimer > 0 ? 1 : this.plow.snowPush,
         colors: this.getActivePlow().colors,
         lowQuality: this.lowQuality,
       });
+      }
     }
 
     ctx.restore();
@@ -2255,26 +2660,22 @@ export class GameEngine {
       drawEnemySprite(ctx, e, this.time);
       return;
     }
-    const info = SURPRISE_MAP[e.type];
     ctx.save();
     const wobbleX = e.twitch > 0 ? Math.sin(this.time * 42) * 3.5 * e.twitch : 0;
     ctx.translate(e.x + wobbleX, e.y);
 
     const padColor =
-      e.type === "mirror" ? "rgba(140, 232, 255, 0.44)" :
-      e.type === "lantern" ? "rgba(74, 230, 198, 0.45)" :
-      e.type === "cracker" ? "rgba(255, 110, 86, 0.4)" :
-      "rgba(255, 198, 108, 0.35)";
+      e.type === "mirror" ? "rgba(126, 224, 240, 0.36)" :
+      e.type === "lantern" ? "rgba(74, 220, 194, 0.36)" :
+      e.type === "cracker" ? "rgba(232, 98, 72, 0.34)" :
+      "rgba(242, 196, 90, 0.3)";
     ctx.fillStyle = padColor;
     ctx.beginPath();
     ctx.arc(0, 0, e.r + 7, 0, Math.PI * 2);
     ctx.fill();
 
-    const glyph = e.disguisedAsGift && e.state === "buried" ? "🎁" : info ? info.icon : "🎁";
-    ctx.font = `${Math.round(e.r * 1.42)}px "Segoe UI Emoji", "Apple Color Emoji", sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(glyph, 0, 2);
+    const spriteType = e.disguisedAsGift && e.state === "buried" ? "gift" : e.type;
+    drawSurpriseSprite(ctx, spriteType, e.r, this.time, { phase: e.pulsePhase });
     ctx.restore();
   }
 
@@ -2323,17 +2724,31 @@ export class GameEngine {
       ctx.arc(e.x, e.y, e.r + 6, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
-      if (sonarOn && info) {
-        ctx.font = "18px Segoe UI Emoji, Apple Color Emoji, sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(e.isThreat && e.disguisedAsGift ? "👹" : info.icon, e.x, e.y);
+      if (sonarOn) {
+        ctx.save();
+        ctx.translate(e.x, e.y);
+        if (e.isThreat) {
+          // Crisp crimson warning diamond for exposed threats & mimics
+          ctx.fillStyle = "rgba(42, 16, 22, 0.85)";
+          ctx.strokeStyle = "#ff687a";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(0, -13); ctx.lineTo(13, 0); ctx.lineTo(0, 13); ctx.lineTo(-13, 0);
+          ctx.closePath();
+          ctx.fill(); ctx.stroke();
+          ctx.fillStyle = "#ffccd2";
+          ctx.fillRect(-1.5, -6, 3, 7);
+          ctx.fillRect(-1.5, 3, 3, 3);
+        } else {
+          drawSurpriseSprite(ctx, e.type, 15, this.time, { phase: e.pulsePhase });
+        }
+        ctx.restore();
       }
       ctx.globalAlpha = 1;
     }
 
     if (e.state === "waking") {
-      drawEnemySprite(ctx, e, this.time);
+      if (!this.diorama.ready) drawEnemySprite(ctx, e, this.time);
       ctx.strokeStyle = "#ff5c6f";
       ctx.lineWidth = 4;
       ctx.beginPath();
@@ -2344,7 +2759,7 @@ export class GameEngine {
       ctx.fillStyle = "#ffccd2";
       ctx.fillText("SNAP!", e.x, e.y - e.r - 17);
     } else if (e.state === "active") {
-      drawEnemySprite(ctx, e, this.time);
+      if (!this.diorama.ready) drawEnemySprite(ctx, e, this.time);
       ctx.strokeStyle = "rgba(255, 92, 110, 0.85)";
       ctx.lineWidth = 2.5;
       ctx.beginPath();
@@ -2455,7 +2870,7 @@ export class GameEngine {
       ctx.font = "900 12px Inter, system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.fillStyle = "#b8f7ff";
-      ctx.fillText(`FROZEN! RAM OR HIT (${w.hp} HP)`, w.x, w.y - 40);
+      ctx.fillText(`FROZEN! RAM OR HIT (${w.hp}/3)`, w.x, w.y - 44);
     } else {
       ctx.strokeStyle = "rgba(74, 230, 198, 0.75)";
       ctx.lineWidth = 2.2;
@@ -2463,34 +2878,28 @@ export class GameEngine {
       ctx.arc(w.x, w.y, 32 + Math.sin(this.time * 6) * 6, 0, Math.PI * 2);
       ctx.stroke();
     }
+    // Diegetic boss HP pips above the Wyrm head
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = i < w.hp ? "#4ae6c6" : "rgba(255,255,255,0.2)";
+      ctx.strokeStyle = "#0e2230";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(w.x + (i - 1) * 14, w.y - 34, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
   drawCritters(ctx) {
     for (const c of this.critters) {
-      ctx.save();
-      const bob = Math.sin(this.time * 7 + c.x * 0.05) * 3;
-      const info = SURPRISE_MAP[c.type];
-      ctx.font = "26px Segoe UI Emoji, Apple Color Emoji, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.shadowColor = "rgba(74, 230, 198, 0.5)";
-      ctx.shadowBlur = 10;
-      ctx.fillText(info.icon, c.x, c.y + bob);
-      ctx.restore();
+      drawCritterSprite(ctx, c, this.time);
     }
   }
 
   drawPenguins(ctx) {
     for (const p of this.penguins) {
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.rotate(Math.sin(p.wobble) * 0.14);
-      ctx.font = "28px Segoe UI Emoji, Apple Color Emoji, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("🐧", 0, 0);
-      ctx.restore();
+      drawPenguinSprite(ctx, p, this.time);
     }
   }
 
@@ -2511,14 +2920,20 @@ export class GameEngine {
 
   syncHUD() {
     if (!this.cb.onHUD) return;
-    const cfg = getLayerConfig(this.layerIndex);
+    const cfg = this.getLayerConfig(this.layerIndex);
     const snapCd = this.snapMaxCooldown * this.mods.snapCdScale;
     const ramCd = this.ramMaxCooldown * this.mods.ramCdScale;
     const sonarCd = this.sonarMaxCooldown * this.mods.sonarCdScale;
     this.cb.onHUD({
       score: this.score,
+      layerReady: Boolean(this.layerReady),
+      finalLayer: !this.endless && this.layerIndex >= 2,
+      scoreNotice: this.scoreNotice && this.time - this.scoreNotice.at < 1.6 ? this.scoreNotice : null,
       layerScore: Math.max(0, this.score - this.layerStartScore),
       layerQuota: cfg.quota,
+      timeRemaining: Math.max(0, Math.ceil((cfg.minSeconds || 0) - (this.layerElapsed || 0))),
+      bossHp: this.bossStarted && this.wyrm ? this.wyrm.hp : null,
+      bossMaxHp: this.wyrm?.maxHp || 0,
       layerName: `Layer ${this.layerIndex + 1} · ${cfg.name}`,
       combo: this.combo,
       comboPct: this.comboTimer > 0 ? this.comboTimer / (this.comboDuration * this.mods.comboDecayScale) : 0,
@@ -2543,6 +2958,7 @@ export class GameEngine {
       plowName: this.getActivePlow().name,
       driver: getDriverProgress(this.meta.xp),
       twist: this.activeTwist,
+      clearPct: this.clearPct,
     });
   }
 }

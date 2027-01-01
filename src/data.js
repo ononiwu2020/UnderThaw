@@ -6,13 +6,14 @@ export const LAYER_THEMES = [
   {
     id: 0,
     name: "Meadow Morning",
-    quota: 1600,
-    blizzardTime: 50,
+    quota: 16000,
+    minSeconds: 50,
+    blizzardTime: 38,
     floorStyle: "meadow",
-    snowHighlight: [248, 252, 255],
-    snowMid: [216, 232, 249],
-    snowShadow: [122, 152, 194],
-    snowLip: [176, 212, 246],
+    snowHighlight: [252, 248, 240],
+    snowMid: [222, 232, 242],
+    snowShadow: [108, 134, 166],
+    snowLip: [158, 198, 224],
     ambientGlow: "rgba(255, 206, 126, 0.22)",
     tintBg: "#2e463e",
     minLayerCount: 22,
@@ -20,13 +21,14 @@ export const LAYER_THEMES = [
   {
     id: 1,
     name: "Sunken Village",
-    quota: 3800,
-    blizzardTime: 46,
+    quota: 34000,
+    minSeconds: 65,
+    blizzardTime: 34,
     floorStyle: "village",
-    snowHighlight: [242, 248, 255],
-    snowMid: [204, 222, 246],
-    snowShadow: [100, 124, 170],
-    snowLip: [174, 202, 242],
+    snowHighlight: [250, 242, 232],
+    snowMid: [212, 220, 234],
+    snowShadow: [94, 108, 142],
+    snowLip: [176, 194, 218],
     ambientGlow: "rgba(255, 168, 96, 0.24)",
     tintBg: "#393038",
     minLayerCount: 25,
@@ -34,13 +36,14 @@ export const LAYER_THEMES = [
   {
     id: 2,
     name: "Aurora Crater",
-    quota: 7200,
-    blizzardTime: 44,
+    quota: 52000,
+    minSeconds: 80,
+    blizzardTime: 33,
     floorStyle: "aurora",
-    snowHighlight: [236, 253, 255],
-    snowMid: [188, 224, 244],
-    snowShadow: [72, 114, 162],
-    snowLip: [110, 232, 226],
+    snowHighlight: [236, 252, 250],
+    snowMid: [188, 218, 234],
+    snowShadow: [66, 106, 144],
+    snowLip: [102, 222, 210],
     ambientGlow: "rgba(74, 230, 198, 0.24)",
     tintBg: "#1c3345",
     minLayerCount: 28,
@@ -175,18 +178,11 @@ export const SHOP_BOOSTERS = [
   { id: "phoenix_ember", name: "Phoenix Ember", icon: "🐦‍🔥", coins: 0, gems: 22, desc: "Revives you once per run with 2 Hearts & 60% Warmth if you fall!" },
 ];
 
-export const STORE_PACKS = [
-  { id: "pack_pouch", name: "Starter Pouch", icon: "🪙", price: "$0.99", coins: 600, gems: 15, badge: "Popular" },
-  { id: "pack_chest", name: "Frost Chest", icon: "💎", price: "$2.99", coins: 1800, gems: 55, badge: "+20% Bonus" },
-  { id: "pack_vault", name: "Aurora Vault", icon: "👑", price: "$4.99", coins: 3800, gems: 130, badge: "Best Value" },
-  { id: "pack_legend", name: "Sovereign Bundle", icon: "✨", price: "$9.99", coins: 9000, gems: 320, badge: "Mega Pack" },
-];
-
 export const LAYER_TWISTS = [
-  { id: "sunbreak", name: "☀ Sunbreak", desc: "+25% Melt Speed & +15% Warmth gain", meltMult: 1.25, warmthMult: 1.15 },
-  { id: "static", name: "⚡ Static Frost", desc: "+1 Free Chain Spark bolt on every Gift pop", chainBonus: 1 },
-  { id: "crystaltide", name: "💎 Crystal Tide", desc: "Extra Mirror Presents & +20% Shatter points", rareBoost: 1, shatterMult: 1.2 },
-  { id: "gale", name: "🌬️ Gale Bonus", desc: "+30% Score & Coins from all surprises!", scoreMult: 1.3, coinMult: 1.3 },
+  { id: "sunbreak", name: "Sunbreak", desc: "+25% Melt Speed & +15% Warmth gain", meltMult: 1.25, warmthMult: 1.15 },
+  { id: "static", name: "Static Frost", desc: "+1 Free Chain Spark bolt on every Gift pop", chainBonus: 1 },
+  { id: "crystaltide", name: "Crystal Tide", desc: "Extra Mirror Presents & +20% Shatter points", rareBoost: 1, shatterMult: 1.2 },
+  { id: "gale", name: "Gale Bonus", desc: "+30% Score & Coins from all surprises!", scoreMult: 1.3, coinMult: 1.3 },
 ];
 
 export const RANK_TITLES = [
@@ -243,10 +239,10 @@ export const BOUNTY_TEMPLATES = [
 ];
 
 export const TUTORIAL_STEPS = [
-  { id: "drive", title: "Drive the Snowplow", desc: "Drag on the snowfield (or use WASD/Arrows) to steer your plow and clear drifts.", key: "DRAG" },
-  { id: "surge", title: "Thermal Surge", desc: "Hold the Attack button or left-click to superheat the blade and unwrap a gift!", key: "HOLD ATTACK" },
-  { id: "sonar", title: "Sonar Bell", desc: "Tap Sonar or press E to ping the snowfield and reveal buried surprises & threats.", key: "SONAR / E" },
-  { id: "freeze_ram", title: "Freeze & Turbo Ram", desc: "Tap Freeze near a threat, then tap Ram to smash it (or use Space and Shift/Q)!", key: "FREEZE + RAM" },
+  { id: "drive", title: "Drive the Snowplow", desc: "Move your cursor (or WASD/Arrows) to steer your plow and clear drifts.", key: "MOVE" },
+  { id: "surge", title: "Thermal Surge", desc: "Hold Left-Click to superheat the blade and unwrap a gift!", key: "HOLD LMB" },
+  { id: "sonar", title: "Sonar Bell", desc: "Press E to ping the snowfield and reveal buried surprises & threats.", key: "E" },
+  { id: "freeze_ram", title: "Freeze & Turbo Ram", desc: "Press Space/RMB near a threat to freeze it, then Shift/Q to smash it!", key: "SPACE + Q" },
 ];
 
 export function loadMeta() {
@@ -269,6 +265,7 @@ export function loadMeta() {
     const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("underthaw_meta_v2");
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
+    const owned = Array.isArray(parsed.ownedPlows) && parsed.ownedPlows.length ? parsed.ownedPlows : ["timber"];
     return {
       bestScore: Number(parsed.bestScore) || 0,
       bestCombo: Math.max(1, Number(parsed.bestCombo) || 1),
@@ -278,7 +275,7 @@ export function loadMeta() {
       gems: typeof parsed.gems === "number" ? Math.max(0, parsed.gems) : defaults.gems,
       xp: typeof parsed.xp === "number" ? Math.max(0, parsed.xp) : 0,
       milestones: Array.isArray(parsed.milestones) ? parsed.milestones : [],
-      ownedPlows: Array.isArray(parsed.ownedPlows) && parsed.ownedPlows.length ? parsed.ownedPlows : ["timber"],
+      ownedPlows: owned,
       equippedPlow: typeof parsed.equippedPlow === "string" ? parsed.equippedPlow : "timber",
       boosters: parsed.boosters && typeof parsed.boosters === "object" ? parsed.boosters : {},
       equippedBoosters: Array.isArray(parsed.equippedBoosters) ? parsed.equippedBoosters : [],

@@ -21,7 +21,11 @@ export class SoundEngine {
     }
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
-    this.ctx = new AudioCtx();
+    try {
+      this.ctx = new AudioCtx();
+    } catch {
+      return;
+    }
 
     const sampleRate = this.ctx.sampleRate;
     const len = sampleRate * 2;
@@ -66,13 +70,29 @@ export class SoundEngine {
   }
 
   updateBrush(intensity, surging = false) {
-    if (!this.ctx || !this.brushGain || this.muted) return;
+    if (!this.ctx || !this.brushGain || this.ctx.state !== "running" || this.muted) return;
     const t = this.ctx.currentTime;
     const clamped = Math.min(1, Math.max(0, intensity));
     const gainVal = clamped * (surging ? 0.1 : 0.062);
     const freq = (surging ? 880 : 1850) + clamped * 1450;
     this.brushGain.gain.setTargetAtTime(gainVal, t, 0.04);
     this.brushFilter.frequency.setTargetAtTime(freq, t, 0.05);
+  }
+
+  playLowWarmth() {
+    if (!this.ctx || this.ctx.state !== "running" || this.muted) return;
+    this.tone(196, 0.22, "sine", 0.06, 0, 146.83);
+  }
+
+  playCoin() {
+    if (!this.ctx || this.ctx.state !== "running" || this.muted) return;
+    this.tone(1174.66, 0.09, "triangle", 0.075, 0);
+    this.tone(1567.98, 0.14, "sine", 0.07, 0.045);
+  }
+
+  playClick() {
+    if (!this.ctx || this.ctx.state !== "running" || this.muted) return;
+    this.tone(620, 0.055, "triangle", 0.06, 0, 420);
   }
 
   tone(freq, dur, type = "triangle", vol = 0.12, delay = 0, slideTo = null) {

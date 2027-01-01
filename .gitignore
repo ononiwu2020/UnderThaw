@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.run-tools/
+.previous-runtime-*/
+game.config.prod.json
+underthaw-previous-cover.jpg
+*.log

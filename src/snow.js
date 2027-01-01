@@ -1,11 +1,14 @@
 // Real-time 3D-shaded height-map snowfield rendered with dirty-rect ImageData updates.
 
 export class SnowField {
-  constructor(gridW = 200, gridH = 114) {
+  constructor(gridW = 288, gridH = 162) {
     this.gridW = gridW;
     this.gridH = gridH;
     this.depth = new Float32Array(gridW * gridH);
     this.grain = new Float32Array(gridW * gridH);
+    this.ripple = new Float32Array(gridW * gridH);
+    this.gpuBytes = new Uint8Array(gridW * gridH);
+    this.gpuDirty = true;
     this.offscreen = document.createElement("canvas");
     this.offscreen.width = gridW;
     this.offscreen.height = gridH;
@@ -22,17 +25,20 @@ export class SnowField {
     this.dirtyMaxY = gridH - 1;
 
     this.theme = {
-      snowHighlight: [248, 252, 255],
-      snowMid: [216, 232, 249],
-      snowShadow: [122, 152, 194],
-      snowLip: [176, 212, 246],
+      snowHighlight: [252, 249, 242],
+      snowMid: [220, 232, 244],
+      snowShadow: [108, 138, 174],
+      snowLip: [152, 204, 234],
     };
 
-    // Precompute deterministic subtle sparkle grain
+    // Precompute deterministic subtle sparkle grain & wind-swept sastrugi ripples
     for (let y = 0; y < gridH; y++) {
+      const ny = y / gridH;
       for (let x = 0; x < gridW; x++) {
+        const nx = x / gridW;
         const s = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
         this.grain[y * gridW + x] = (s - Math.floor(s)) - 0.5;
+        this.ripple[y * gridW + x] = Math.sin((nx * 24 + ny * 9) + Math.sin(ny * 12) * 1.4) * 0.045;
       }
     }
   }
@@ -95,6 +101,7 @@ export class SnowField {
 
   markAllDirty() {
     this.dirty = true;
+    this.gpuDirty = true;
     this.dirtyMinX = 0;
     this.dirtyMinY = 0;
     this.dirtyMaxX = this.gridW - 1;
@@ -107,6 +114,7 @@ export class SnowField {
     const minY = Math.max(0, y0 - pad);
     const maxX = Math.min(this.gridW - 1, x1 + pad);
     const maxY = Math.min(this.gridH - 1, y1 + pad);
+    this.gpuDirty = true;
     if (!this.dirty) {
       this.dirty = true;
       this.dirtyMinX = minX;
@@ -121,18 +129,19 @@ export class SnowField {
     }
   }
 
-  // Removes snow in a soft radial brush; returns total snow removed (for particles/audio).
-  carveCircle(worldX, worldY, worldRadius, power = 0.5) {
+  // Removes snow in a soft radial brush AND optionally pushes a subtle 3D berm rim around the edge!
+  carveCircle(worldX, worldY, worldRadius, power = 0.5, pushBerm = 0.08) {
     const sx = (worldX / this.worldW) * this.gridW;
     const sy = (worldY / this.worldH) * this.gridH;
     const rx = (worldRadius / this.worldW) * this.gridW;
     const ry = (worldRadius / this.worldH) * this.gridH;
     if (rx <= 0.1 || ry <= 0.1) return 0;
 
-    const x0 = Math.max(0, Math.floor(sx - rx));
-    const x1 = Math.min(this.gridW - 1, Math.ceil(sx + rx));
-    const y0 = Math.max(0, Math.floor(sy - ry));
-    const y1 = Math.min(this.gridH - 1, Math.ceil(sy + ry));
+    const outer = pushBerm > 0 ? 1.38 : 1.0;
+    const x0 = Math.max(0, Math.floor(sx - rx * outer));
+    const x1 = Math.min(this.gridW - 1, Math.ceil(sx + rx * outer));
+    const y0 = Math.max(0, Math.floor(sy - ry * outer));
+    const y1 = Math.min(this.gridH - 1, Math.ceil(sy + ry * outer));
 
     let removed = 0;
     const invRx2 = 1 / (rx * rx);
@@ -141,20 +150,26 @@ export class SnowField {
     for (let y = y0; y <= y1; y++) {
       const dy = y - sy;
       const dy2 = dy * dy * invRy2;
-      if (dy2 >= 1) continue;
+      if (dy2 >= outer * outer) continue;
       const row = y * this.gridW;
       for (let x = x0; x <= x1; x++) {
         const dx = x - sx;
         const dist2 = dx * dx * invRx2 + dy2;
-        if (dist2 >= 1) continue;
         const idx = row + x;
         const cur = this.depth[idx];
-        if (cur <= 0.001) continue;
-        const falloff = 1 - dist2;
-        const amt = power * (falloff * falloff * 0.65 + falloff * 0.35);
-        const next = Math.max(0, cur - amt);
-        removed += cur - next;
-        this.depth[idx] = next;
+        if (dist2 < 1) {
+          if (cur <= 0.001) continue;
+          const falloff = 1 - dist2;
+          const amt = power * (falloff * falloff * 0.65 + falloff * 0.35);
+          const next = Math.max(0, cur - amt);
+          removed += cur - next;
+          this.depth[idx] = next;
+        } else if (pushBerm > 0 && dist2 < outer * outer && removed > 0 && cur > 0.08 && cur < 1.18) {
+          // Physical displaced snow piling slightly into a crisp berm outside the blade!
+          const t = (Math.sqrt(dist2) - 1) / (outer - 1);
+          const rim = Math.sin(t * Math.PI);
+          this.depth[idx] = Math.min(1.22, cur + rim * pushBerm * Math.min(0.45, power));
+        }
       }
     }
 
@@ -162,6 +177,21 @@ export class SnowField {
       this.markDirty(x0, y0, x1, y1);
     }
     return removed;
+  }
+
+  // Returns a tightly packed Uint8 height array (0..255 mapping 0..1.25 height) for fast GPU upload.
+  getGpuHeightBytes() {
+    if (this.gpuDirty) {
+      const n = this.depth.length;
+      const d = this.depth;
+      const out = this.gpuBytes;
+      for (let i = 0; i < n; i++) {
+        const v = Math.round(d[i] * 204);
+        out[i] = v < 0 ? 0 : v > 255 ? 255 : v;
+      }
+      this.gpuDirty = false;
+    }
+    return this.gpuBytes;
   }
 
   // Raises snow slightly (used by the under-snow Wyrm and breathing critters).
@@ -225,12 +255,28 @@ export class SnowField {
     return this.depth[y * this.gridW + x];
   }
 
+  // Sparse fast sampling of how much of the snowfield has been cleared (0..100).
+  getClearPercent() {
+    const step = 4;
+    let total = 0;
+    let clear = 0;
+    for (let y = 0; y < this.gridH; y += step) {
+      const row = y * this.gridW;
+      for (let x = 0; x < this.gridW; x += step) {
+        total++;
+        if (this.depth[row + x] < 0.28) clear++;
+      }
+    }
+    return total > 0 ? Math.round((clear / total) * 100) : 0;
+  }
+
   flush() {
     if (!this.dirty) return;
     const w = this.gridW;
     const h = this.gridH;
     const depth = this.depth;
     const grain = this.grain;
+    const ripple = this.ripple;
     const pixels = this.pixels;
     const hi = this.theme.snowHighlight;
     const mid = this.theme.snowMid;
@@ -256,14 +302,16 @@ export class SnowField {
         const dx = depth[row + xR] - depth[row + xL];
         const dy = depth[rowDn + x] - depth[rowUp + x];
 
-        // NW twilight sunlight normal shade
-        const nDot = (-dx * 0.68 - dy * 0.73) * 3.1;
-        const depthBoost = (d - 0.55) * 0.42;
-        const g = grain[idx] * 0.08;
+        // Sculpted NW golden-hour/twilight sunlight normal shade + wind sastrugi
+        const slope = Math.abs(dx) + Math.abs(dy);
+        const nDot = (-dx * 0.68 - dy * 0.73) * 3.85;
+        const depthBoost = (d - 0.54) * 0.48 + ripple[idx] * (0.4 + d * 0.6);
+        const g = grain[idx] * 0.09;
         const shade = Math.max(-1, Math.min(1, nDot + depthBoost + g));
 
         let r, gr, b;
         if (shade >= 0) {
+          // Warm sunlight cream-ivory lift on lit drift faces
           r = mid[0] + (hi[0] - mid[0]) * shade;
           gr = mid[1] + (hi[1] - mid[1]) * shade;
           b = mid[2] + (hi[2] - mid[2]) * shade;
@@ -274,22 +322,31 @@ export class SnowField {
           b = mid[2] + (sh[2] - mid[2]) * t;
         }
 
-        // Crisp icy rim lip around freshly carved crater edges
+        // Cool icy sub-surface scatter right inside steep carved crater rims!
+        if (slope > 0.14 && d > 0.2 && d < 0.78) {
+          const sss = Math.min(0.45, (slope - 0.14) * 1.45);
+          r = r * (1 - sss) + lip[0] * sss;
+          gr = gr * (1 - sss) + lip[1] * sss;
+          b = b * (1 - sss) + lip[2] * sss;
+        }
+
+        // Smooth feathered translucent icy edge along freshly dug ground boundaries (zero blocky stair-stepping!)
         let alpha = 255;
-        if (d < 0.28) {
-          const edge = Math.max(0, (d - 0.04) / 0.24);
-          const lipMix = (1 - edge) * 0.65;
+        if (d < 0.34) {
+          const edge = Math.max(0, Math.min(1, (d - 0.03) / 0.31));
+          const smooth = edge * edge * (3 - 2 * edge);
+          const lipMix = (1 - smooth) * 0.78;
           r = r * (1 - lipMix) + lip[0] * lipMix;
           gr = gr * (1 - lipMix) + lip[1] * lipMix;
           b = b * (1 - lipMix) + lip[2] * lipMix;
-          alpha = Math.min(255, Math.floor((0.42 + edge * 0.58) * 255));
+          alpha = Math.min(255, Math.floor(smooth * 255));
         }
 
-        // Subtle glittering highlight specks on crests
-        if (grain[idx] > 0.47 && d > 0.5) {
-          r = Math.min(255, r + 26);
-          gr = Math.min(255, gr + 26);
-          b = Math.min(255, b + 30);
+        // Diamond-dust glittering specks on sunlit crests
+        if (grain[idx] > 0.472 && d > 0.48 && nDot > -0.1) {
+          r = Math.min(255, r + 32);
+          gr = Math.min(255, gr + 30);
+          b = Math.min(255, b + 28);
         }
 
         pixels[p] = r;
@@ -315,6 +372,7 @@ export class SnowField {
     this.flush();
     ctx.save();
     ctx.imageSmoothingEnabled = true;
+    if ("imageSmoothingQuality" in ctx) ctx.imageSmoothingQuality = "high";
     ctx.drawImage(this.offscreen, 0, 0, this.worldW, this.worldH);
     ctx.restore();
   }
